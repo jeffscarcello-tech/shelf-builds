@@ -61,10 +61,18 @@ export function pickBook(list, q, by) {
 }
 export const hardcover = {
   findSeries: (env, q, fresh) => cached(env, 'hardcover', 'fs4:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Series",per_page:10,page:1){results}}', { q })).map(s => ({ id: +s.id, name: s.name, by: s.author_name || (s.author && s.author.name) || '', main: s.primary_books_count || 0, all: s.books_count || 0, readers: s.readers_count || 0 })).filter(s => s.main || s.all).sort((a, b) => b.readers - a.readers), fresh),
-  series: (env, id, fresh) => cached(env, 'hardcover', 's3:' + id, async () => {
+  series: (env, id, fresh) => cached(env, 'hardcover', 's4:' + id, async () => {
     const d = await hc(env, 'query($id:Int!){book_series(where:{series_id:{_eq:$id},book:{canonical_id:{_is_null:true}}},order_by:[{position:asc_nulls_last},{book:{users_count:desc}}],limit:900){position compilation book{' + BOOK + '}}}', { id: +id });
     /* left out: box sets, parts of a book, and unnumbered entries hardly anyone has shelved (mostly foreign copies and mistakes) */
-    return d.book_series.filter(r => r.book && !r.compilation && !r.book.compilation && !r.book.is_partial_book && r.book.title).map(r => ({ ...bookOf(r.book), pos: r.position })).filter(b => b.pos != null || b.users >= 5);
+    const out = d.book_series.filter(r => r.book && !r.compilation && !r.book.compilation && !r.book.is_partial_book && r.book.title).map(r => ({ ...bookOf(r.book), pos: r.position })).filter(b => b.pos != null || b.users >= 5);
+    /* a hole in the numbers usually means a real book was mislabelled there: ask again for just those numbers without the label rules, and only take a well-shelved one */
+    const have = new Set(out.map(b => b.pos)), whole = [...have].filter(p => p >= 1 && Number.isInteger(p)), holes = Array.from({ length: Math.min(200, Math.max(0, ...whole)) }, (_, i) => i + 1).filter(p => !have.has(p));
+    if (holes.length && holes.length <= 10) {
+      const most = whole.map(p => Math.max(...out.filter(b => b.pos === p).map(b => b.users))).sort((a, b) => a - b), usual = most[Math.floor(most.length / 2)] || 0;
+      const h = await hc(env, 'query($id:Int!,$p:[float8!]){book_series(where:{series_id:{_eq:$id},position:{_in:$p}},order_by:{book:{users_count:desc}},limit:100){position book{' + BOOK + '}}}', { id: +id, p: holes });
+      for (const p of holes) { const r = h.book_series.find(x => x.position === p && x.book && x.book.title); if (r && r.book.users_count >= Math.max(5, usual * 0.25)) out.push({ ...bookOf(r.book), pos: p }); }
+    }
+    return out;
   }, fresh),
   book: (env, q, by, fresh) => cached(env, 'hardcover', 'b4:' + norm(q) + '|' + norm(by), async () => {
     const look = async t => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q: t }));

@@ -48,7 +48,7 @@ export const TAGS = { books: [...BOTH, 'Fiction', 'Non-fiction', 'Biography', 'S
 const MAP = {};
 const add = (tag, words) => words.split(',').forEach(w => { MAP[norm(w)] = tag; });
 add('Mystery', 'mystery,mysteries,detective,mystery fiction,detective and mystery stories,whodunit'); add('Thriller', 'thriller,thrillers,suspense,psychological thriller');
-add('Fantasy', 'fantasy,epic fantasy,high fantasy,fantasy fiction,urban fantasy'); add('Sci-Fi', 'science fiction,sci-fi,scifi,sci fi,space opera');
+add('Fantasy', 'fantasy,epic fantasy,high fantasy,fantasy fiction,urban fantasy'); add('Sci-Fi', 'science fiction,sci-fi,scifi,sci fi,space opera,dystopian,dystopia');
 add('Romance', 'romance,romance fiction,love stories,romantic comedy'); add('Horror', 'horror,horror fiction,horror tales');
 add('Historical', 'historical,historical fiction,history'); add('Adventure', 'adventure,adventure fiction,adventure stories,action and adventure');
 add('Family', 'family'); add('Kids', 'childrens,children,childrens fiction,childrens books,childrens literature,childrens stories,picture books,picture book,middle grade,juvenile fiction,juvenile,kids');
