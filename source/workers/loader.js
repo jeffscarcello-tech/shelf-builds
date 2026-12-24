@@ -1,9 +1,9 @@
 /* SagaPulse site Worker: serves the app from D1, keeps the outside keys on the server, signs people in, and runs the Stage 1 proof checks. */
-import { arrange, suggest, today } from './rules.js';
+import { arrange, suggest, today, isbn13 } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
 import { accounts, daily, over, who } from './accounts.js';
-const LOADER = 's6', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+const LOADER = 's7', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -39,6 +39,11 @@ async function books(env, p, q) {
     const top = Math.max(0, ...series.map(x => x.readers)); return json({ from: b.from, trouble: b.trouble, books: b.got || [], series: series.filter(x => x.readers >= top / 200).slice(0, 5).map(x => ({ ...x, id: 'hc' + x.id })) });
   }
   if (p === 'books') return json({ books: await hardcover.details(env, (q.get('ids') || '').split(',')) });
+  if (p === 'match') {   // up to 40 books from a list someone brings in
+    let l; try { l = JSON.parse(q.get('l')); } catch (e) {} if (!Array.isArray(l) || !l.length || l.length > (q.get('hard') ? 5 : 40)) return json({ error: 'That list could not be read.' }, 400);
+    const s = (x, n) => String(x == null ? '' : x).trim().slice(0, n); return json({ list: await hardcover.match(env, l.map(x => ({ c: isbn13(x && x.c), t: s(x && x.t, 200), a: s(x && x.a, 120) })), !!q.get('hard')) });
+  }
+  if (p === 'isbns') { const l = (q.get('ids') || '').split(',').filter(i => /^hc\d{1,9}$/.test(i)).slice(0, 40); return json({ list: l.length ? await hardcover.isbns(env, l) : {} }); }
   if (p === 'list') { const id = +(q.get('id') || '').replace(/^hc/, ''); if (!(id > 0)) return json({ error: 'No such series.' }, 400); return json({ id: 'hc' + id, items: await hardcover.series(env, id) }); }
   if (p === 'code') {
     const c = (q.get('c') || '').replace(/[\s-]/g, '').toUpperCase(); if (!isbnOk(c)) return json({ error: 'That is not a book number. It has 13 digits and starts with 978 or 979, or has 10 characters.' }, 400);
@@ -61,7 +66,7 @@ async function cover(url) {
 export const isbnOk = c => (/^97[89]\d{10}$/.test(c) ? [...c].reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0 : /^\d{9}[\dX]$/.test(c) ? [...c].reduce((s, d, i) => s + (d === 'X' ? 10 : +d) * (10 - i), 0) % 11 === 0 : false);
 async function api(request, env, p, url) {
   const q = url.searchParams, side = q.get('side') === 'movies' ? 'movies' : 'books', src = side === 'books' ? hardcover : tmdb;
-  if (side === 'books') { const r = await books(env, p, q); if (r) return r; }
+  if (side === 'books') { const r = await books(env, p, p === 'match' && request.method === 'POST' ? new URLSearchParams({ l: (await request.text()).slice(0, 60000), hard: q.get('hard') || '' }) : q); if (r) return r; }
   if (p === 'state') {
     const [rows, st] = [(await env.DB.prepare('SELECT id, verdict, v, at, ver FROM checks').all()).results, (await env.DB.prepare('SELECT * FROM srcstate').all()).results], by = new Map(rows.map(r => [r.id, r])), about = s => { const x = st.find(y => y.src === s) || {}; return { ok: x.okat || null, err: x.err || null, daily: x.daily || null }; };
     return json({ sources: [{ name: 'Hardcover', side: 'books', key: !!env.HARDCOVER_KEY, ...about('hardcover') }, { name: 'Open Library', side: 'books', key: true, email: !!env.CONTACT_EMAIL, ...about('openlibrary') }, { name: 'TMDB', side: 'movies', key: !!env.TMDB_KEY, ...about('tmdb') }, { name: 'Wikidata', side: 'movies', key: true, ...about('wikidata') }],
@@ -108,7 +113,7 @@ export default {
       try {
         const boss = await allowed(env, request), a = await accounts(env, request, p.slice(5), url, { boss, sign: t => sign(env, t) }); if (a) return a.o.key || (p === '/api/sync' && a.status === 200) ? withCover(env, request, json(a.o, a.status)) : json(a.o, a.status);
         /* a signed-in phone may look things up. The proof page's own questions still need the site password */
-        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'state'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
+        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'match', 'isbns', 'state'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
         return await withCover(env, request, await api(request, env, q, url)); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
     }
     if (p === '/cover') return await coverOk(env, request) ? cover(url) : res('Sign in first', 'text/plain', {}, 401);

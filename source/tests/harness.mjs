@@ -23,6 +23,7 @@ function bookBy(id) {
 }
 export const world = { mails: [], hc: 'ok', tm: 'ok', ol: 'ok', calls: [], hp: [...HP, { position: 1, compilation: false, book: T(190, 'Harry Potter e a Pedra Filosofal', { users_count: 9 }) }, { position: 1, compilation: true, book: T(191, 'Harry Potter Box Set') }, { position: null, compilation: false, book: T(192, 'The Tales of Beedle the Bard', { users_count: 300 }) }, { position: null, compilation: false, book: T(193, 'Junk entry', { users_count: 1 }) }],
   parts: [['The Hunger Games', '2012-03-21'], ['The Hunger Games: Catching Fire', '2013-11-15'], ['The Hunger Games: Mockingjay - Part 1', '2014-11-19'], ['The Hunger Games: Mockingjay - Part 2', '2015-11-18'], ['The Hunger Games: The Ballad of Songbirds & Snakes', '2023-11-15'], ['The Hunger Games: Sunrise on the Reaping', '2026-11-18'], ['The Hunger Games: Not Out Yet', '']] };
+export const isbnFor = id => { const s = '978055555' + id; return s + (10 - [...s].reduce((n, d, i) => n + d * (i % 2 ? 3 : 1), 0) % 10) % 10; };
 export const real = globalThis.fetch;
 export function fakeWorld(files = {}) {
   globalThis.fetch = async (u, o = {}) => {
@@ -32,6 +33,10 @@ export function fakeWorld(files = {}) {
       const x = bad(world.hc); if (x) return x; const { query, variables: v } = JSON.parse(o.body), h = { RateLimit: '"Free";r=8;t=0, "daily";r=4231;t=51234' }, D = d => J({ data: d }, 200, h);
       if (query.includes('"Series"')) return D({ search: { results: { hits: /harry/i.test(v.q) ? [{ document: { id: '7', name: 'Harry Potter', author_name: 'J.K. Rowling', primary_books_count: 7, books_count: 20, readers_count: 9000 } }, { document: { id: '8', name: 'Harry Potter Fan Studies', author_name: 'Someone Else', books_count: 2, readers_count: 3 } }] : [] } } });
       if (query.includes('"Book"')) { const l = /dune/i.test(v.q) ? [[300, 'Dune', 'Frank Herbert'], [301, 'Dune (old copy)', 'Frank Herbert']] : /harry/i.test(v.q) ? [...HP.map(r => [r.book.id, r.book.title, 'J.K. Rowling'])] : /long/i.test(v.q) ? [[400, LONG, 'A Name']] : []; return D({ search: { results: { hits: l.map(([id, title, by]) => ({ document: { id: String(id), title, author_names: [by] } })) } } }); }
+      if (query.includes('isbn_13:{_is_null')) return D({ books: v.ids.map(id => ({ id, editions: id === 300 ? [{ isbn_13: '9780441013593' }, { isbn_13: '9780441172719' }] : id >= 100 && id < 107 ? [{ isbn_13: isbnFor(id) }] : [] })) });
+      const small = b => ({ ...b, contributions: (bookBy(b.id) || {}).contributions || by('Frank Herbert') }), shelf = [...HP.map(r => r.book), T(300, 'Dune'), T(302, 'Dune Messiah')];
+      if (query.includes('isbn_13:{_in')) return D({ editions: [...HP.map(r => r.book), T(300, 'Dune')].map(b => ({ isbn_13: b.id === 300 ? '9780441013593' : isbnFor(b.id), isbn_10: null, book: small(b) })).filter(e => v.a.includes(e.isbn_13)) });
+      if (query.includes('title:{_in')) return D({ books: shelf.filter(b => v.t.includes(b.title)).map(small) });
       if (query.includes('$ids')) return D({ books: v.ids.map(bookBy).filter(Boolean) });
       if (query.includes('book_series(') && query.includes('_in:[')) return D({ book_series: (world.holes || []) });
       if (query.includes('book_series(')) return D({ book_series: v.id === 55 ? [{ position: 1, compilation: false, book: T(300, 'Dune') }, { position: 2, compilation: false, book: T(302, 'Dune Messiah') }, { position: 3, compilation: false, book: T(303, 'Dune Not Yet', { release_date: '2099-05-12', release_year: 2099 }) }] : v.id === 9 ? [{ position: 1, compilation: false, book: T(400, LONG) }] : world.hp });

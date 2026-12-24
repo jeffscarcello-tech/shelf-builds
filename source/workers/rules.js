@@ -2,7 +2,15 @@
 export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[\u2019'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
 /* what a saved record and a field may be called: checked by the server on the way in, and by the app when it opens a copy */
-export const ID_OK = /^(i|p:i|s|t):(books|movies):./, FIELD_OK = /^(?!__proto__$)[^\u0000-\u001f]{1,200}$/;
+export const ID_OK = /^(i|p:i|s|t|g):(books|movies):./, FIELD_OK = /^(?!__proto__$)[^\u0000-\u001f]{1,200}$/;
+
+/* a book number as its 13 digits, or null when a digit is wrong. Old 10-character numbers are turned into the 13-digit one */
+export function isbn13(c) {
+  c = String(c == null ? '' : c).replace(/[^\dXx]/g, '').toUpperCase(); const end = s => (10 - [...s].reduce((n, d, i) => n + d * (i % 2 ? 3 : 1), 0) % 10) % 10;
+  if (/^97[89]\d{10}$/.test(c)) return end(c.slice(0, 12)) === +c[12] ? c : null; if (!/^\d{9}[\dX]$/.test(c) || [...c].reduce((s, d, i) => s + (d === 'X' ? 10 : +d) * (10 - i), 0) % 11) return null;
+  return '978' + c.slice(0, 9) + end('978' + c.slice(0, 9));
+}
+export const isbn10 = c => { if (!/^978\d{10}$/.test(c)) return null; const b = c.slice(3, 12), n = (11 - [...b].reduce((s, d, i) => s + d * (10 - i), 0) % 11) % 11; return b + (n === 10 ? 'X' : n); };
 
 /* today's date in Winnipeg, YYYY-MM-DD */
 export const today = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Winnipeg', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);

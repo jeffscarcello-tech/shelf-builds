@@ -115,7 +115,11 @@ function makeAccount(ui) {
   }
   async function fromFile(f) { if (f.size > 3e7) return toast('That file is too big to be a SagaPulse copy.', null, 5000); let o = null; try { o = JSON.parse(await f.text()); } catch (e) {} preview(o, o && o.at ? 'File from ' + when(+o.at) : 'Saved file'); }
   async function toFile() {
-    const d = ui.today(), n = `SagaPulse-${(call(one()).normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '') || 'library')}-${d}.json`, f = new File([JSON.stringify({ app: 'sagapulse', at: Date.now(), who: me ? call(one()) : '', recs: ui.lib.copy() })], n, { type: 'application/json' });
+    await give('', 'json', JSON.stringify({ app: 'sagapulse', at: Date.now(), who: me ? call(one()) : '', recs: ui.lib.copy() }), 'application/json');
+  }
+  /* hands over a file: the share sheet on a phone, a download on a computer */
+  async function give(what, ext, body, type) {
+    const n = `SagaPulse-${(call(one()).normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '') || 'library')}-${what}${ui.today()}.${ext}`, f = new File([body], n, { type });
     try { if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = n; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('Saved ' + n, null, 5000);
   }
@@ -151,6 +155,6 @@ function makeAccount(ui) {
   async function leave() { await writes; for (const p of me ? me.people : []) if (p.id !== who) await openStore(p.id).drop(); if (who) await store.drop(); setKey(null); setMe(null); for (const k of ['who', 'last', 'code']) mem.set(k, null); await caches.delete('sagapulse-covers').catch(() => {}); location.reload(); }
   addEventListener('storage', e => { if (e.key === 'sagapulse-who' && e.newValue !== (who || null)) location.reload(); });   // the app is open twice, and the other one changed person
 
-  return { store, track, get who() { return who; }, get key() { return key || pass; }, get signed() { return !!key; }, now: () => (sy ? sy.now() : Date.now()), begin, start, run, nudge, others, banner, loading, chip, card, wire, PAGES, A, TITLE: { signin: () => 'Sign in', people: () => 'People and phones', face: () => (/^your/.test(Face.NAME) ? 'Fingerprint or face' : Face.NAME), backup: () => 'Backup and restore' },
+  return { give, store, track, get who() { return who; }, get key() { return key || pass; }, get signed() { return !!key; }, now: () => (sy ? sy.now() : Date.now()), begin, start, run, nudge, others, banner, loading, chip, card, wire, PAGES, A, TITLE: { signin: () => 'Sign in', people: () => 'People and phones', face: () => (/^your/.test(Face.NAME) ? 'Fingerprint or face' : Face.NAME), backup: () => 'Backup and restore' },
     /* a lookup was refused */ refused() { if (key) { lost(); return !!pass; } pass = null; mem.set('pass', null); return false; } };
 }
