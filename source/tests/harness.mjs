@@ -29,10 +29,12 @@ export function fakeWorld(files = {}) {
     }
     if (url.hostname === 'api.themoviedb.org') {
       const x = bad(world.tm); if (x) return x; if (url.pathname.endsWith('/search/collection')) return J({ results: [{ id: 131635, name: 'The Hunger Games Collection' }] });
-      if (url.pathname.includes('/collection/')) return J({ parts: world.parts.map(([title, release_date], i) => ({ id: i + 1, title, release_date })) });
+      if (url.pathname.includes('/collection/')) return J({ name: 'The Hunger Games Collection', parts: world.parts.map(([title, release_date], i) => ({ id: i + 1, title, release_date })) });
       if (url.pathname.endsWith('/search/movie')) return J({ results: [{ id: 5, title: 'Elf' }] });
+      if (world.one && /\/movie\/\d+$/.test(url.pathname) && world.one[url.pathname.split('/').pop()]) { const [title, runtime] = world.one[url.pathname.split('/').pop()]; return J({ id: +url.pathname.split('/').pop(), title, runtime, release_date: '2024-01-01' }); }
       return J({ id: 5, title: 'Elf', release_date: '2003-10-09', genres: [{ name: 'Comedy' }, { name: 'Family' }], keywords: { keywords: [{ name: 'christmas' }, { name: 'elves' }] } });
     }
+    if (url.hostname === 'query.wikidata.org') { const x = bad(world.wd || 'ok'); if (x) return x; return J({ results: { bindings: (world.wdRows || []).map(([x, s, t]) => ({ x: { value: String(x) }, ...(s ? { s: { value: s }, name: { value: s }, t: { value: String(t) } } : {}) })) } }); }
     if (url.hostname === 'openlibrary.org') { const x = bad(world.ol); if (x) return x; return J({ docs: (url.searchParams.get('isbn') || '').startsWith('978030') ? [{ key: '/works/OL1W', title: 'Backup Book', author_name: ['A Writer'], first_publish_year: 1990, subject: ['Horror tales'] }] : [] }); }
     if (url.hostname === 'raw.githubusercontent.com') { const f = files[url.pathname.split('/').slice(4).join('/')]; return f == null ? new Response('no', { status: 404 }) : new Response(f); }
     throw new Error('unexpected address in a test: ' + s);
