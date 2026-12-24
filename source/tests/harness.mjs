@@ -22,7 +22,7 @@ export function fakeWorld(files = {}) {
       const x = bad(world.hc); if (x) return x; const { query, variables: v } = JSON.parse(o.body), h = { RateLimit: '"Free";r=8;t=0, "daily";r=4231;t=51234' }, D = d => J({ data: d }, 200, h);
       if (query.includes('"Series"')) return D({ search: { results: { hits: /harry/i.test(v.q) ? [{ document: { id: '7', name: 'Harry Potter', author_name: 'J.K. Rowling', primary_books_count: 7, books_count: 20, readers_count: 9000 } }, { document: { id: '8', name: 'Harry Potter Fan Studies', author_name: 'Someone Else', books_count: 2, readers_count: 3 } }] : [] } } });
       if (query.includes('"Book"')) return D({ search: { results: { hits: /dune/i.test(v.q) ? [{ document: { id: '300', title: 'Dune', author_names: ['Frank Herbert'] } }] : [] } } });
-      if (query.includes('book_series(') && v.p) return D({ book_series: (world.holes || []).filter(r => v.p.includes(r.position)) });
+      if (query.includes('book_series(') && query.includes('_in:[')) return D({ book_series: (world.holes || []) });
       if (query.includes('book_series(')) return D({ book_series: world.hp });
       if (query.includes('books(')) return D({ books: [{ ...T(300, 'Dune'), cached_tags: { Genre: [{ tag: 'Science Fiction', count: 900 }, { tag: 'Classics', count: 200 }, { tag: 'Romance', count: 2 }, { tag: 'Desert', count: 100 }] } }] });
       if (query.includes('editions(')) return D({ editions: v.c.startsWith('9780441') ? [{ id: 1, book: { ...T(300, 'Dune'), book_series: [{ position: 1, series: { id: 55, name: 'Dune' } }] } }] : [] });

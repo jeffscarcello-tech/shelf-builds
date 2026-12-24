@@ -69,7 +69,7 @@ export const hardcover = {
     const have = new Set(out.map(b => b.pos)), whole = [...have].filter(p => p >= 1 && Number.isInteger(p)), holes = Array.from({ length: Math.min(200, Math.max(0, ...whole)) }, (_, i) => i + 1).filter(p => !have.has(p));
     if (holes.length && holes.length <= 10) {
       const most = whole.map(p => Math.max(...out.filter(b => b.pos === p).map(b => b.users))).sort((a, b) => a - b), usual = most[Math.floor(most.length / 2)] || 0;
-      const h = await hc(env, 'query($id:Int!,$p:[float8!]){book_series(where:{series_id:{_eq:$id},position:{_in:$p}},order_by:{book:{users_count:desc}},limit:100){position book{' + BOOK + '}}}', { id: +id, p: holes });
+      const h = await hc(env, 'query($id:Int!){book_series(where:{series_id:{_eq:$id},position:{_in:[' + holes.join(',') + ']}},order_by:{book:{users_count:desc}},limit:100){position book{' + BOOK + '}}}', { id: +id });
       for (const p of holes) { const r = h.book_series.find(x => x.position === p && x.book && x.book.title); if (r && r.book.users_count >= Math.max(5, usual * 0.25)) out.push({ ...bookOf(r.book), pos: p }); }
     }
     return out;
