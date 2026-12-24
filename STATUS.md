@@ -1,12 +1,11 @@
 # Status
 
-**Stage 2, books app: built and tested on branch `claude/project-thread-984rx1`, Dec 24 2026.** It waits for the owner's yes to merge, which puts it on the test site. Stage 1 (proof page) is done.
+**Stage 2, books app: on the test site since Dec 24 2026.** The owner is trying it on the iPhone. Stage 1 (proof page) is done.
 
 ## Installed (seen Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224c (Stage 1 proof v0.3) | Settings, Version |
-| Test site page waiting for the yes | sp-20261224d (Books v0.4) | same |
+| Test site page, Worker `sagapulsetest` | sp-20261224d (Books v0.4) | Settings, Version |
 | Test site server | loader s4, commit aeee306 | `/api/health` |
 | Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
 
@@ -37,8 +36,7 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Yes to merge the Stage 2 pull request.
-- Then try the app on the iPhone.
+- Try the app on the iPhone, and say what to fix before Stage 3.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
