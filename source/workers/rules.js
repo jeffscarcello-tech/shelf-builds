@@ -35,6 +35,16 @@ export function arrange(side, items, day = today()) {
   return { main: main.filter(b => !soon(b)), extras: extras.filter(b => !soon(b)), coming, flags };
 }
 
+/* two sources for a movie series. ids: the first source's movies [{ id, date }]. second: { known: [ids it has heard of], lists: [{ name, ids }] }.
+   Takes the second source's list that matches best. add: movies only it has. drop: movies it knows but leaves out, when it clearly agrees on the rest. */
+export function joinSeries(items, second, day = today()) {
+  const have = new Set(items.map(m => m.id)), rate = l => { const both = l.ids.filter(i => have.has(i)).length; return { ...l, both, score: both / (l.ids.length + have.size - both) }; };
+  const best = second.lists.map(rate).filter(l => l.both >= 2 && l.both / have.size >= 0.6).sort((a, b) => b.score - a.score)[0]; if (!best) return { add: [], drop: [], from: null };
+  const more = best.ids.filter(i => !have.has(i)), add = more.length <= Math.max(3, have.size / 2) ? more : [];   // far more movies means it lists a whole universe, not this series
+  const recent = (+day.slice(0, 4) - 1) + day.slice(4), drop = best.both >= 5 && best.both / have.size >= 0.8 ? items.filter(m => m.date && m.date < recent && !best.ids.includes(m.id) && second.known.includes(m.id)).map(m => m.id) : [];
+  return { add, drop, from: best.name };
+}
+
 /* done: a Set of item ids. Rereads never matter here, because each id is counted once. */
 export function progress(a, done) {
   const n = a.main.filter(x => done.has(x.id)).length, total = a.main.length, next = a.main.find(x => !done.has(x.id)) || null;

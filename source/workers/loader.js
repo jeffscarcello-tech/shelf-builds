@@ -63,7 +63,7 @@ async function api(request, env, p, url) {
   if (side === 'books') { const r = await books(env, p, q); if (r) return r; }
   if (p === 'state') {
     const [rows, st] = [(await env.DB.prepare('SELECT id, verdict, v, at, ver FROM checks').all()).results, (await env.DB.prepare('SELECT * FROM srcstate').all()).results], by = new Map(rows.map(r => [r.id, r])), about = s => { const x = st.find(y => y.src === s) || {}; return { ok: x.okat || null, err: x.err || null, daily: x.daily || null }; };
-    return json({ sources: [{ name: 'Hardcover', side: 'books', key: !!env.HARDCOVER_KEY, ...about('hardcover') }, { name: 'Open Library', side: 'books', key: true, email: !!env.CONTACT_EMAIL, ...about('openlibrary') }, { name: 'TMDB', side: 'movies', key: !!env.TMDB_KEY, ...about('tmdb') }],
+    return json({ sources: [{ name: 'Hardcover', side: 'books', key: !!env.HARDCOVER_KEY, ...about('hardcover') }, { name: 'Open Library', side: 'books', key: true, email: !!env.CONTACT_EMAIL, ...about('openlibrary') }, { name: 'TMDB', side: 'movies', key: !!env.TMDB_KEY, ...about('tmdb') }, { name: 'Wikidata', side: 'movies', key: true, ...about('wikidata') }],
       checks: CHECKS.map(c => { const r = by.get(c.id); return { id: c.id, side: c.side, kind: c.kind, name: c.name, by: c.by || '', why: c.why || '', verdict: r ? r.verdict : 'waiting', old: r ? r.ver !== CHECK_VER : false, at: r ? r.at : null, ...(r ? JSON.parse(r.v) : {}) }; }) });
   }
   if (p === 'run' && request.method === 'POST') {
@@ -71,7 +71,7 @@ async function api(request, env, p, url) {
     try { return json(await run(env, c, true)); } catch (e) { if (e instanceof SourceError && e.code !== 'nokey') await save(env, c, 'error', { error: e.message }); throw e; }
   }
   if (p === 'find') { const s = (q.get('q') || '').trim().slice(0, 80); return s.length < 2 ? json({ error: 'Type at least 2 letters.' }, 400) : json({ list: await src.findSeries(env, s) }); }
-  if (p === 'series') { const id = +q.get('id'); if (!(id > 0)) return json({ error: 'No such series.' }, 400); return json(arrange(side, await src.series(env, id), today())); }
+  if (p === 'series') { const id = +q.get('id'); if (!(id > 0)) return json({ error: 'No such series.' }, 400); return json(arrange(side, side === 'movies' ? (await tmdb.full(env, id)).items : await src.series(env, id), today())); }
   if (p === 'isbn') {
     const c = (q.get('code') || '').replace(/[\s-]/g, '').toUpperCase(); if (!isbnOk(c)) return json({ error: 'That is not a book number. It has 13 digits and starts with 978 or 979, or has 10 characters.' }, 400);
     let b = null, first = null; try { b = await hardcover.isbn(env, c); } catch (e) { if (!(e instanceof SourceError)) throw e; first = e; }
