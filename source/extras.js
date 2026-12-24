@@ -32,7 +32,7 @@ function makeExtras(ui) {
   function ownList() {
     const box = $('ores'); if (!box) return; if (O.q.trim().length < 2) { box.innerHTML = O.hit || O.msg || O.busy ? '' : '<p class="dim" style="margin:0 4px">Checks the books on this phone, even with no signal.</p>'; return; }
     const l = ui.lib.list(ui.side, { q: O.q, sort: 'title' }).sort((a, b) => b.owned - a.owned);
-    box.innerHTML = l.length ? `<section class="card">${lst(l.slice(0, 30).map(it => { const [a, b] = ownWords(it); return `<li class="it" style="padding-right:0">${go(it.ref, cover(it) + text(it.title, esc(it.by), `<small class="${it.owned ? 'nx' : ''}">${esc(a)}. ${esc(b)}</small>`))}</li>`; }))}</section>` : empty('Not in your library', `No ${S().one} of yours matches that.`, btn('lookup', 'Look it up'));
+    box.innerHTML = l.length ? `<section class="card">${lst(l.slice(0, 30).map(it => { const [a, b] = ownWords(it); return `<li class="it">${go(it.ref, cover(it) + text(it.title, esc(it.by), `<small class="${it.owned ? 'nx' : ''}">${esc(a)}. ${esc(b)}</small>`))}</li>`; }))}</section>` : empty('Not in your library', `No ${S().one} of yours matches that.`, btn('lookup', 'Look it up'));
   }
   async function ownCode(c) {
     O.q = ''; O.msg = ''; O.hit = null; const n = isbn13(c), it = ui.lib.byCode(ui.side, n); if (it) { O.hit = { ref: it.ref }; return draw(); }
@@ -59,8 +59,8 @@ function makeExtras(ui) {
     if (!d.list.length) return h + empty('Nothing dated yet', `Only ${S().many} with a finish date in ${y} count here. "Date unknown" ones still count as ${S().did}.`);
     h += `<section class="card"><h2>By month</h2><div class="mon" role="img" aria-label="${esc(d.months.map((n, i) => (n ? MON[i] + ' ' + n : '')).filter(Boolean).join(', '))}">${d.months.map((n, i) => `<span><b>${n || ''}</b><i style="height:${n / max * 88}px"></i><small>${MON[i][0]}</small></span>`).join('')}</div></section>`;
     if (d.tags.length || d.by.length || d.rating) h += `<section class="card">${d.tags.length ? `<h2>Top tags</h2><ul class="cnt">${d.tags.map(([t, n]) => `<li><span>${esc(t)}</span><b>${n}</b></li>`).join('')}</ul>` : ''}${d.by.length ? `<h2 class="hd">Most ${S().did}</h2><ul class="cnt">${d.by.map(([t, n]) => `<li><span>${esc(t)}</span><b>${n}</b></li>`).join('')}</ul>` : ''}${d.rating ? `<h2 class="hd">My average rating</h2><p>${d.rating.toFixed(1)} out of 5</p>` : ''}</section>`;
-    if (d.best.length) h += `<section class="card"><h2>My favourites</h2>${lst(d.best.map(it => `<li class="it" style="padding-right:0">${go(it.ref, cover(it) + text(it.title, `${esc(it.by)} ${stars(it.rating)}`))}</li>`))}</section>`;
-    return h + `<section class="card"><h2>All ${d.list.length}</h2>${lst([...d.list].reverse().slice(0, page().all ? 9999 : 20).map(x => `<li class="it" style="padding-right:0">${go(x.it.ref, cover(x.it) + text(x.it.title, `${nice(x.date).replace(/, \d{4}$/, '')}${x.n > 1 ? `, ${x.n} times this year` : ''}`))}</li>`))}${d.list.length > 20 && !page().all ? btn('yearall', 'Show them all') : ''}</section>`;
+    if (d.best.length) h += `<section class="card"><h2>My favourites</h2>${lst(d.best.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, `${esc(it.by)} ${stars(it.rating)}`))}</li>`))}</section>`;
+    return h + `<section class="card"><h2>All ${d.list.length}</h2>${lst([...d.list].reverse().slice(0, page().all ? 9999 : 20).map(x => `<li class="it">${go(x.it.ref, cover(x.it) + text(x.it.title, `${nice(x.date).replace(/, \d{4}$/, '')}${x.n > 1 ? `, ${x.n} times this year` : ''}`))}</li>`))}${d.list.length > 20 && !page().all ? btn('yearall', 'Show them all') : ''}</section>`;
   }
 
   /* ---------- bring a list in ---------- */
