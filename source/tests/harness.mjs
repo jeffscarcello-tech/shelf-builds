@@ -1,0 +1,46 @@
+// Runs the REAL Worker files against node:sqlite standing in for D1, with made-up answers from the outside sources.
+import { DatabaseSync } from 'node:sqlite'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import loader from '../workers/loader.js'; import updater from '../workers/updater.js';
+export { loader, updater };
+export function makeD1() {
+  const db = new DatabaseSync(':memory:');
+  /* D1 binds ?1, ?2 by number and accepts them more than once; node:sqlite does the same when given named-by-number parameters */
+  const stmt = (sql, args = []) => { const go = m => { const s = db.prepare(sql), n = Object.fromEntries(args.map((v, i) => ['?' + (i + 1), v])); return args.length ? s[m](n) : s[m](); }; return { bind: (...a) => stmt(sql, a), first: async () => go('get') ?? null, all: async () => ({ results: go('all') }), run: async () => { go('run'); return { success: true }; } }; };
+  return { prepare: s => stmt(s), batch: async l => { for (const s of l) await s.run(); return []; }, _db: db };
+}
+const J = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers });
+const T = (id, title, o) => ({ id, title, slug: 's' + id, release_date: '2001-01-01', release_year: 2001, users_count: 500, compilation: false, is_partial_book: false, canonical_id: null, literary_type_id: 1, image: null, ...o });
+const HP = ["Philosopher's Stone", 'Chamber of Secrets', 'Prisoner of Azkaban', 'Goblet of Fire', 'Order of the Phoenix', 'Half-Blood Prince', 'Deathly Hallows'].map((t, i) => ({ position: i + 1, compilation: false, book: T(100 + i, 'Harry Potter and the ' + t, { release_date: 1997 + i + '-06-26' }) }));
+export const world = { hc: 'ok', tm: 'ok', ol: 'ok', calls: [], hp: [...HP, { position: 1, compilation: false, book: T(190, 'Harry Potter e a Pedra Filosofal', { users_count: 9 }) }, { position: 1, compilation: true, book: T(191, 'Harry Potter Box Set') }, { position: null, compilation: false, book: T(192, 'The Tales of Beedle the Bard', { users_count: 300 }) }, { position: null, compilation: false, book: T(193, 'Junk entry', { users_count: 1 }) }],
+  parts: [['The Hunger Games', '2012-03-21'], ['The Hunger Games: Catching Fire', '2013-11-15'], ['The Hunger Games: Mockingjay - Part 1', '2014-11-19'], ['The Hunger Games: Mockingjay - Part 2', '2015-11-18'], ['The Hunger Games: The Ballad of Songbirds & Snakes', '2023-11-15'], ['The Hunger Games: Sunrise on the Reaping', '2026-11-18'], ['The Hunger Games: Not Out Yet', '']] };
+export const real = globalThis.fetch;
+export function fakeWorld(files = {}) {
+  globalThis.fetch = async (u, o = {}) => {
+    const s = String(u), url = /^https?:/.test(s) ? new URL(s) : null; if (!url || url.hostname === 'localhost') return real(u, o); world.calls.push({ host: url.hostname, path: url.pathname, headers: o.headers || {} });
+    const bad = m => (m === 'key' ? J({ error: 'invalid_token' }, 401) : m === 'limit' ? J({ error: 'Too Many Requests' }, 429, { 'Retry-After': '0' }) : m === 'down' ? J({}, 500) : m === 'gone' ? Promise.reject(new TypeError('no network')) : null);
+    if (url.hostname === 'api.hardcover.app') {
+      const x = bad(world.hc); if (x) return x; const { query, variables: v } = JSON.parse(o.body), h = { RateLimit: '"Free";r=8;t=0, "daily";r=4231;t=51234' }, D = d => J({ data: d }, 200, h);
+      if (query.includes('"Series"')) return D({ search: { results: { hits: /harry/i.test(v.q) ? [{ document: { id: '7', name: 'Harry Potter', author_name: 'J.K. Rowling', primary_books_count: 7, books_count: 20, readers_count: 9000 } }, { document: { id: '8', name: 'Harry Potter Fan Studies', author_name: 'Someone Else', books_count: 2, readers_count: 3 } }] : [] } } });
+      if (query.includes('"Book"')) return D({ search: { results: { hits: /dune/i.test(v.q) ? [{ document: { id: '300', title: 'Dune', author_names: ['Frank Herbert'] } }] : [] } } });
+      if (query.includes('book_series(')) return D({ book_series: world.hp });
+      if (query.includes('books(')) return D({ books: [{ ...T(300, 'Dune'), cached_tags: { Genre: [{ tag: 'Science Fiction', count: 900 }, { tag: 'Classics', count: 200 }, { tag: 'Romance', count: 2 }, { tag: 'Desert', count: 100 }] } }] });
+      if (query.includes('editions(')) return D({ editions: v.c.startsWith('9780441') ? [{ id: 1, book: { ...T(300, 'Dune'), book_series: [{ position: 1, series: { id: 55, name: 'Dune' } }] } }] : [] });
+    }
+    if (url.hostname === 'api.themoviedb.org') {
+      const x = bad(world.tm); if (x) return x; if (url.pathname.endsWith('/search/collection')) return J({ results: [{ id: 131635, name: 'The Hunger Games Collection' }] });
+      if (url.pathname.includes('/collection/')) return J({ parts: world.parts.map(([title, release_date], i) => ({ id: i + 1, title, release_date })) });
+      if (url.pathname.endsWith('/search/movie')) return J({ results: [{ id: 5, title: 'Elf' }] });
+      return J({ id: 5, title: 'Elf', release_date: '2003-10-09', genres: [{ name: 'Comedy' }, { name: 'Family' }], keywords: { keywords: [{ name: 'christmas' }, { name: 'elves' }] } });
+    }
+    if (url.hostname === 'openlibrary.org') { const x = bad(world.ol); if (x) return x; return J({ docs: (url.searchParams.get('isbn') || '').startsWith('978030') ? [{ key: '/works/OL1W', title: 'Backup Book', author_name: ['A Writer'], first_publish_year: 1990, subject: ['Horror tales'] }] : [] }); }
+    if (url.hostname === 'raw.githubusercontent.com') { const f = files[url.pathname.split('/').slice(4).join('/')]; return f == null ? new Response('no', { status: 404 }) : new Response(f); }
+    throw new Error('unexpected address in a test: ' + s);
+  };
+}
+export const makeEnv = o => ({ DB: makeD1(), ADMIN_PASSWORD: 'pw-test', HARDCOVER_KEY: 'Bearer test-key', TMDB_KEY: 'k'.repeat(120), CONTACT_EMAIL: 'test@example.com', ...o });
+export async function install(env) { const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist'), w = []; fakeWorld({ 'test/build.txt': fs.readFileSync(path.join(dist, 'build.txt'), 'utf8'), 'test/app.json': fs.readFileSync(path.join(dist, 'app.json'), 'utf8') }); await updater.scheduled({}, { TEST_DB: env.DB }, { waitUntil: p => w.push(p) }); await Promise.all(w); }
+export async function serve(env, port = 0) {
+  const s = http.createServer(async (q, a) => { const c = []; for await (const x of q) c.push(x); try { const r = await loader.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: { 'CF-Connecting-IP': '1.1.1.1', ...q.headers }, body: ['GET', 'HEAD'].includes(q.method) ? undefined : Buffer.concat(c) }), env); a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); } catch (e) { console.error(e); a.writeHead(500); a.end(); } });
+  await new Promise(r => s.listen(port, r)); return { url: 'http://localhost:' + s.address().port, close: () => { s.closeAllConnections(); s.close(); } };
+}
+export function checker() { let n = 0, bad = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('  FAIL', m); } }; ok.end = name => { console.log(`${name}: ${n - bad} of ${n} passed`); if (bad) process.exitCode = 1; }; return ok; }

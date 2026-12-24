@@ -1,0 +1,108 @@
+/* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
+import { norm, strongGenres } from './rules.js';
+const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
+const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
+export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
+const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library' };
+
+export async function ready(env) {
+  await env.DB.batch(['CREATE TABLE IF NOT EXISTS appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)', 'CREATE TABLE IF NOT EXISTS apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))',
+    'CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, src TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS srcstate (src TEXT PRIMARY KEY, okat INTEGER, errat INTEGER, err TEXT, code TEXT, daily TEXT)',
+    'CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, side TEXT NOT NULL, kind TEXT NOT NULL, ver TEXT NOT NULL, verdict TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, till INTEGER NOT NULL)'].map(s => env.DB.prepare(s)));
+}
+async function note(env, src, err, daily) {
+  if (err) await env.DB.prepare('INSERT INTO srcstate (src, errat, err, code) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(src) DO UPDATE SET errat = ?2, err = ?3, code = ?4').bind(src, Date.now(), err.message, err.code).run();
+  else await env.DB.prepare('INSERT INTO srcstate (src, okat, daily) VALUES (?1, ?2, ?3) ON CONFLICT(src) DO UPDATE SET okat = ?2, daily = COALESCE(?3, daily), errat = NULL, err = NULL, code = NULL').bind(src, Date.now(), daily || null).run();
+}
+async function cached(env, src, key, get, fresh) {
+  const k = src + ':' + key, hit = fresh ? null : await env.DB.prepare('SELECT v, at FROM cache WHERE k = ?1').bind(k).first();
+  if (hit && Date.now() - hit.at < TTL[src]) return JSON.parse(hit.v);
+  try {
+    const v = await get();
+    await env.DB.prepare('INSERT OR REPLACE INTO cache (k, src, v, at) VALUES (?1, ?2, ?3, ?4)').bind(k, src, JSON.stringify(v), Date.now()).run();
+    return v;
+  } catch (e) {
+    const err = e instanceof SourceError ? e : new SourceError(src, 'down', NAMES[src] + ' could not be reached.');
+    await note(env, src, err); throw err;
+  }
+}
+/* one request with a time limit; waits and tries again once or twice when told to slow down */
+async function call(env, src, url, opt, wait = 1100) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(url, { ...opt, signal: AbortSignal.timeout(25000) });
+    if (r.status === 429 && i < 2) { const s = Math.min(20, +(r.headers.get('Retry-After') || 3)); await sleep(s * 1000); continue; }
+    if (r.status === 503 && i < 2) { await sleep(wait * 2); continue; }
+    if (r.status === 401) throw new SourceError(src, 'key', 'The ' + NAMES[src] + ' key was refused. It may have expired or been copied wrong.');
+    if (r.status === 403) throw new SourceError(src, 'key', NAMES[src] + ' said no. The key may be missing a permission.');
+    if (r.status === 429) throw new SourceError(src, 'limit', NAMES[src] + ' says we have asked too much for now. Try again later.');
+    if (r.status === 404) return { status: 404, body: null, headers: r.headers };
+    if (!r.ok) throw new SourceError(src, 'down', NAMES[src] + ' is having trouble (' + r.status + ').');
+    return { status: r.status, body: await r.json(), headers: r.headers };
+  }
+}
+const key = (env, name, src) => { const k = (env[name] || '').trim().replace(/^bearer\s+/i, ''); if (!k) throw new SourceError(src, 'nokey', 'The ' + NAMES[src] + ' key has not been added yet.'); return k; };
+
+/* ---------- Hardcover: book series, books, genres, ISBN ---------- */
+let hcLast = 0;
+async function hc(env, query, variables) {
+  const k = key(env, 'HARDCOVER_KEY', 'hardcover'), gap = 1050 - (Date.now() - hcLast); if (gap > 0) await sleep(gap); hcLast = Date.now();   // 60 a minute
+  const r = await call(env, 'hardcover', 'https://api.hardcover.app/v1/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + k, 'User-Agent': 'SagaPulse (private family library)' }, body: JSON.stringify({ query, variables }) });
+  const d = r.body; if (!d || d.errors || d.error || !d.data) throw new SourceError('hardcover', 'changed', 'Hardcover did not understand the question: ' + String(d && (d.errors && (d.errors[0].message || d.errors[0]) || d.error) || 'empty answer').slice(0, 200));
+  const left = /"daily";r=(\d+)/.exec(r.headers.get('RateLimit') || ''); await note(env, 'hardcover', null, left ? left[1] + ' of 5,000 left today' : null);
+  return d.data;
+}
+const docs = d => { let r = d.search && d.search.results; if (typeof r === 'string') r = JSON.parse(r); return ((r && r.hits) || []).map(h => h.document); };
+const BOOK = 'id title slug release_date release_year users_count compilation is_partial_book canonical_id literary_type_id image { url }';
+const bookOf = b => ({ id: 'hc' + b.id, title: b.title, year: b.release_year || null, date: b.release_date || null, users: b.users_count || 0, cover: (b.image && b.image.url) || null, link: 'https://hardcover.app/books/' + b.slug });
+export const hardcover = {
+  findSeries: (env, q, fresh) => cached(env, 'hardcover', 'fs3:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Series",per_page:10,page:1){results}}', { q })).map(s => ({ id: +s.id, name: s.name, by: s.author_name || (s.author && s.author.name) || '', main: s.primary_books_count || 0, all: s.books_count || 0, readers: s.readers_count || 0 })), fresh),
+  series: (env, id, fresh) => cached(env, 'hardcover', 's3:' + id, async () => {
+    const d = await hc(env, 'query($id:Int!){book_series(where:{series_id:{_eq:$id},book:{canonical_id:{_is_null:true}}},order_by:[{position:asc_nulls_last},{book:{users_count:desc}}],limit:900){position compilation book{' + BOOK + '}}}', { id: +id });
+    /* left out: box sets, parts of a book, and unnumbered entries hardly anyone has shelved (mostly foreign copies and mistakes) */
+    return d.book_series.filter(r => r.book && !r.compilation && !r.book.compilation && !r.book.is_partial_book && r.book.title).map(r => ({ ...bookOf(r.book), pos: r.position })).filter(b => b.pos != null || b.users >= 5);
+  }, fresh),
+  book: (env, q, by, fresh) => cached(env, 'hardcover', 'b3:' + norm(q) + '|' + norm(by), async () => {
+    const all = docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:10,page:1){results}}', { q: q + (by ? ' ' + by : '') }));
+    const good = all.filter(b => !b.compilation && (!by || (b.author_names || []).some(a => norm(a).includes(norm(by))))), pick = good.find(b => norm(b.title) === norm(q)) || good[0] || null;
+    if (!pick) return null;
+    const d = await hc(env, 'query($id:Int!){books(where:{id:{_eq:$id}},limit:1){' + BOOK + ' cached_tags}}', { id: +pick.id }), b = d.books[0]; if (!b) return null;
+    const g = (b.cached_tags && (b.cached_tags.Genre || b.cached_tags.genre)) || [];
+    return { ...bookOf(b), fiction: b.literary_type_id || null, words: strongGenres(g), allWords: g.slice(0, 40).map(x => x.tag + ' ' + (x.count || '')) };
+  }, fresh),
+  isbn: (env, code, fresh) => cached(env, 'hardcover', 'i3:' + code, async () => {
+    const f = code.length === 10 ? 'isbn_10' : 'isbn_13', d = await hc(env, 'query($c:String!){editions(where:{' + f + ':{_eq:$c}},limit:5){id book{' + BOOK + ' book_series{position series{id name}}}}}', { c: code });
+    const b = d.editions.map(e => e.book).filter(Boolean).sort((a, b) => (b.users_count || 0) - (a.users_count || 0))[0]; if (!b) return null;
+    return { ...bookOf(b), id: 'hc' + (b.canonical_id || b.id), series: (b.book_series || []).filter(s => s.series).map(s => ({ id: s.series.id, name: s.series.name, pos: s.position })) };
+  }, fresh)
+};
+
+/* ---------- TMDB: movie series, movies, genres and keywords ---------- */
+async function tm(env, path, q) {
+  const k = key(env, 'TMDB_KEY', 'tmdb'), u = new URL('https://api.themoviedb.org/3' + path), v4 = k.length > 60; for (const [a, b] of Object.entries(q || {})) if (b != null) u.searchParams.set(a, b); if (!v4) u.searchParams.set('api_key', k);
+  const r = await call(env, 'tmdb', u, { headers: { accept: 'application/json', ...(v4 ? { Authorization: 'Bearer ' + k } : {}) } }, 500);
+  await note(env, 'tmdb'); return r.body;
+}
+const movieOf = m => ({ id: 'tm' + m.id, title: m.title, date: m.release_date || null, year: m.release_date ? +m.release_date.slice(0, 4) : null, cover: m.poster_path ? 'https://image.tmdb.org/t/p/w185' + m.poster_path : null, link: 'https://www.themoviedb.org/movie/' + m.id });
+export const tmdb = {
+  findSeries: (env, q, fresh) => cached(env, 'tmdb', 'fs1:' + norm(q), async () => ((await tm(env, '/search/collection', { query: q })).results || []).slice(0, 10).map(c => ({ id: c.id, name: c.name, by: '' })), fresh),
+  series: (env, id, fresh) => cached(env, 'tmdb', 's1:' + id, async () => (((await tm(env, '/collection/' + +id)) || {}).parts || []).map(movieOf), fresh),
+  movie: (env, q, year, fresh) => cached(env, 'tmdb', 'm1:' + norm(q) + '|' + (year || ''), async () => {
+    const all = (await tm(env, '/search/movie', { query: q, primary_release_year: year })).results || [], pick = all.find(m => norm(m.title) === norm(q)) || all[0]; if (!pick) return null;
+    const m = await tm(env, '/movie/' + pick.id, { append_to_response: 'keywords' });
+    return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name)] };
+  }, fresh)
+};
+
+/* ---------- Open Library: backup for titles, ISBN and subjects ---------- */
+let olLast = 0;
+async function ol(env, path) {
+  const gap = 400 - (Date.now() - olLast); if (gap > 0) await sleep(gap); olLast = Date.now();
+  const r = await call(env, 'openlibrary', 'https://openlibrary.org' + path, { headers: { accept: 'application/json', 'User-Agent': 'SagaPulse' + (env.CONTACT_EMAIL ? ' (' + env.CONTACT_EMAIL.trim() + ')' : '') } });
+  await note(env, 'openlibrary'); return r.body;
+}
+const olOf = d => ({ id: d.key, title: d.title, by: (d.author_name || [])[0] || '', year: d.first_publish_year || null, cover: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : null, link: 'https://openlibrary.org' + d.key, words: (d.subject || []).slice(0, 60) });
+const OLF = '&fields=key,title,author_name,first_publish_year,cover_i,subject&limit=3';
+export const openlibrary = {
+  isbn: (env, code, fresh) => cached(env, 'openlibrary', 'i1:' + code, async () => { const d = await ol(env, '/search.json?isbn=' + encodeURIComponent(code) + OLF); return d && d.docs && d.docs[0] ? olOf(d.docs[0]) : null; }, fresh),
+  book: (env, q, by, fresh) => cached(env, 'openlibrary', 'b1:' + norm(q) + '|' + norm(by), async () => { const d = await ol(env, '/search.json?title=' + encodeURIComponent(q) + (by ? '&author=' + encodeURIComponent(by) : '') + OLF); return d && d.docs && d.docs[0] ? olOf(d.docs[0]) : null; }, fresh)
+};
