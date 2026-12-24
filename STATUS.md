@@ -1,6 +1,6 @@
 # Status
 
-**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site since 23:35 UTC. Stage 5, the movies side, is next, in its own thread.
+**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site, and the installed file matches the repo. Stage 5, the movies side, is next, in its own thread.
 
 ## Installed (Dec 24 2026)
 | What | Version | How to check |
