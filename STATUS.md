@@ -5,7 +5,7 @@
 ## Installed (seen Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224b (Stage 1 proof v0.2); v0.3 (sp-20261224c) waits for a yes to merge | bottom of the results page |
+| Test site page, Worker `sagapulsetest` | sp-20261224c (Stage 1 proof v0.3) | bottom of the results page |
 | Test site server | loader s3, commit 70052fb | `/api/health` |
 | Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
 
@@ -28,7 +28,7 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- A yes to merge the second movie source (page v0.3). Stage 2 is approved and gets its own thread after that.
+- Nothing for Stage 1. Stage 2 is approved and has its own thread.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
