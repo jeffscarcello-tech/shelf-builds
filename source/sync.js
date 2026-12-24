@@ -1,7 +1,7 @@
 /* Keeps this phone and the server in step. No screens in here, so it can be tested with several pretend phones.
    ask(body) sends one question and gives { status, d }, or throws when there is no signal. save(list) joins records into the phone's database, over(list) replaces them. */
 export function makeSync({ lib, pid, ask, save, over, changed = () => {}, state = () => {} }) {
-  let st = { id: '~sync', cur: 0, gen: '', off: 0, at: 0 }, going = null, again = false; const PUT = 1500, SIZE = 900000;
+  let st = { id: '~sync', cur: 0, gen: '', off: 0, at: 0 }, going = null, again = false; const PUT = 1500, SIZE = 300000;
   const batch = () => { const l = []; let n = 0; for (const x of lib.unsent()) { n += JSON.stringify(x).length; if (l.length && (l.length >= PUT || n > SIZE)) break; l.push(x); } return l; };
   async function round() {
     for (let i = 0, odd = 0; i < 2000; i++) {

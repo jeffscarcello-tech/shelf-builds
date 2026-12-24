@@ -43,7 +43,7 @@ async function send(env, to, code) {
 /* boss: this phone has shown the site password. It is needed for the very first sign-in, and while email is not set up. */
 async function start(env, b, ip, boss, sign) {
   const email = mailOf(b.email); if (!email) return no('That does not look like an email address.'); if (!env.ADMIN_PASSWORD) return no('The password has not been set in Cloudflare yet.', 503);
-  if (await over(env, 'st:' + ip, 20, HOUR) || await over(env, 'se:' + email, 5, HOUR) || await over(env, 'sd:' + email, 12, DAY)) return no('Too many codes asked for. Wait an hour, then try again.', 429);
+  if (await over(env, 'st:' + ip, 20, HOUR) || await over(env, 'se:' + email, 8, HOUR) || await over(env, 'sd:' + email, 20, DAY)) return no('Too many codes asked for. Wait an hour, then try again.', 429);
   const u = await env.DB.prepare('SELECT stopped FROM users WHERE email = ?1').bind(email).first(), owner = await env.DB.prepare('SELECT 1 AS x FROM users WHERE owner = 1').first(), inv = await env.DB.prepare('SELECT 1 AS x FROM invites WHERE email = ?1').bind(email).first();
   if (!owner && !u && !boss) return J({ password: 'first' }); if (!mailReady(env) && !boss) return J({ password: 'nomail' });
   if (!(u ? !u.stopped : inv || (!owner && boss))) return mailReady(env) ? J({ ok: true }) : no('That address has not been invited yet.', 403);   // with email on, a stranger cannot find out who is in the family

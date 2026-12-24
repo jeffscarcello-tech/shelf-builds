@@ -5,12 +5,12 @@ const mem = { get: k => { try { return localStorage.getItem('sagapulse-' + k); }
 const READY = { books: true, movies: false };   // the movies side opens in Stage 5
 const plural = (n, w) => n + ' ' + (n === 1 ? w : /ch$|sh$|x$/.test(w) ? w + 'es' : w === 'series' ? w : w + 's'), calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const nice = d => (/^\d{4}-\d\d-\d\d$/.test(d || '') ? new Date(d + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
-let side = mem.get('side') === 'movies' ? 'movies' : 'books', page = { p: 'home' }, pass = mem.get('pass'), chan = null;
+let side = mem.get('side') === 'movies' ? 'movies' : 'books', page = { p: 'home' }, chan = null;
 const S = () => SIDES[side], id = ref => 'i:' + side + ':' + ref;
 
 /* ---------- the library, saved on the phone after every change ---------- */
 const bad = () => toast('This phone could not save that. Free up some space, then try again.', null, 9000);
-const lib = makeLib({ save: l => { DB.put('mine', l).catch(bad); if (chan) chan.postMessage(l); }, saveOut: l => (l ? DB.put('out', l.map(([k, x]) => ({ k, x }))) : DB.clear('out')).catch(() => {}) });
+const lib = makeLib({ now: () => acc.now(), save: l => { acc.track(acc.store.join(l)).catch(bad); if (chan) chan.postMessage(l); acc.nudge(); }, saveOut: l => (l ? acc.store.put('out', l.map(([k, x]) => ({ k, x }))) : acc.store.clear('out')).catch(() => {}) });
 const peek = new Map(), named = new Map();   // things only looked at, not kept: books by number, series names
 const learnt = ref => { const b = peek.get(ref); if (b && !lib.out.has(side + ':' + ref)) lib.learn(side, b.id === ref ? b : { ...b, was: ref }); };   // what the search already told us is kept as soon as the book is
 const info = ref => lib.get(side, ref) || lib.out.get(side + ':' + ref) || peek.get(ref);
@@ -21,17 +21,10 @@ function act(msg, fn) { const undo = lib.act(fn); for (const r of peek.keys()) i
 let tt; function toast(m, undo, ms) { const t = $('toast'); t.innerHTML = `<div><span>${esc(m)}</span>${undo ? '<button>Undo</button>' : ''}</div>`; if (undo) t.querySelector('button').onclick = () => { t.innerHTML = ''; undo(); }; clearTimeout(tt); tt = setTimeout(() => { t.innerHTML = ''; }, ms || (undo ? 7000 : 3200)); }
 class Trouble extends Error {}
 async function api(path, opt = {}) {
-  let r; try { r = await fetch('/api/' + path, { cache: 'no-store', headers: pass ? { Authorization: 'Bearer ' + pass } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
+  let r; try { r = await fetch('/api/' + path, { cache: 'no-store', headers: acc.key ? { Authorization: 'Bearer ' + acc.key } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
   const d = await r.json().catch(() => ({ error: 'The server sent something odd. Try again.' }));
-  if (r.status === 401 && d.locked) { pass = null; mem.set('pass', null); if (!opt.quiet && await askPass()) return api(path, opt); throw new Trouble('Looking things up needs the password.'); }
+  if (r.status === 401 && d.locked) { if (acc.refused()) return api(path, opt); if (!opt.quiet) sheet(`<h3 id="sh">Sign in to look things up</h3><p>Your email is all it takes. Your library is then also backed up.</p>${btn('signin', 'Sign in', { c: 'pri' })}`); throw new Trouble('Sign in to look things up. You can still type things in yourself.'); }
   if (!r.ok) throw new Trouble(d.error || 'Something went wrong. Try again.'); return d;
-}
-/* the password only guards lookups, so strangers cannot use up the daily limit */
-function askPass() {
-  return new Promise(done => {
-    sheet(`<h3 id="sh">Password needed</h3><p class="dim">Looking up books needs the password you chose in Cloudflare (ADMIN_PASSWORD). This phone then remembers it for 30 days.</p><form id="pf"><label for="pw">Password</label><input class="field" id="pw" type="password" autocomplete="current-password" required><p class="err" id="pe" role="alert" hidden style="margin:10px 0 0"></p><button class="btn pri" id="pb">Continue</button></form>`, () => done(false));
-    $('pf').onsubmit = async e => { e.preventDefault(); $('pb').disabled = true; $('pe').hidden = true; try { const r = await fetch('/api/in', { method: 'POST', body: JSON.stringify({ pw: $('pw').value }) }), d = await r.json(); if (!r.ok) throw new Trouble(d.error); pass = d.pass; mem.set('pass', pass); onShut = null; shut(); done(true); } catch (x) { if (!$('pe')) return; $('pe').textContent = x instanceof Trouble ? x.message : 'No signal. Try again in a moment.'; $('pe').hidden = false; $('pb').disabled = false; } };
-  });
 }
 /* pop-ups */
 let back = null, onShut = null;
@@ -57,23 +50,26 @@ const numOf = (e, i) => (e.pos != null ? e.pos : side === 'movies' || i != null 
 const place = (s, e) => { const i = s.main.indexOf(e); return S().one[0].toUpperCase() + S().one.slice(1) + ' ' + numOf(e, i); };
 const lst = l => `<ul class="list">${l.join('')}</ul>`;
 
+/* ---------- the account: sign-in, whose library is open, sync, copies (account.js) ---------- */
+const acc = makeAccount({ $, esc, mem, plural, toast, sheet, shut, btn, text, lst, form: (...a) => form(...a), empty, open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), fill: () => { fill(); freshen(); }, page: () => page, today, Trouble, get lib() { return lib; } });
+
 /* ---------- pages ---------- */
 const PAGES = {
   home() {
-    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side); if (!all.length && !lib.allSeries(side).length) return empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }));
-    let h = ''; if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, esc(it.by)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
+    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side), note = acc.banner(); if (!all.length && !lib.allSeries(side).length) return acc.loading() || note + empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }));
+    let h = note; if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, esc(it.by)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
     if (next.length) h += `<section class="card"><h2>Next up</h2>${lst(next.slice(0, 12).map(({ s, e }) => `<li class="it">${`<button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(e)}${text(e.title, `${esc(place(s, e))} in ${esc(s.name)}`, bar(s) + `<small>${count(s)}</small>`)}</button>`}<button class="ib" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-label="Start ${esc(e.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button></li>`))}</section>`;
     if (!now.length && !next.length) h += empty('Nothing on the go', `When you start a ${S().one} or tick off part of a series, it shows here.`, btn('tab', `Find a ${S().one}`, { c: 'pri', v: 'add' }));
     return h + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
   },
   library() {
-    const f = L(), all = lib.all(side); if (!all.length) return empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
+    const f = L(), all = lib.all(side); if (!all.length) return acc.loading() || empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
     return `<input class="field" id="lq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search my ${S().many}" placeholder="Search my ${S().many}" value="${esc(f.q)}" style="margin-top:0"><div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...S().order.map(k => [k, S().status[k]])].map(([k, t]) => `<button data-a="fstat" data-v="${k}" aria-pressed="${f.status === k}">${esc(t)}</button>`).join('')}${f.tags.map(k => `<button data-a="funtag" data-v="${esc(k)}" aria-pressed="true" aria-label="Stop filtering by ${esc((lib.tag(side, k) || {}).name)}">${esc((lib.tag(side, k) || {}).name)} ✕</button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><select class="field" id="ls" aria-label="Sort by">${[['added', 'Newest added'], ['title', 'Title'], ['by', S().by], ['rating', 'My rating'], ['finished', 'Last finished'], ['year', 'Year']].map(([k, t]) => `<option value="${k}"${f.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${btn('go', 'Browse by tag', { v: 'tags' })}</div>
       <div class="row" style="margin-top:10px">${btn('grid', f.grid ? 'Show as a list' : 'Show covers')}${btn('select', f.sel ? 'Done selecting' : 'Select several')}</div><div id="res" style="margin-top:14px"></div>`;
   },
   series() {
-    const l = lib.allSeries(side); if (!l.length) return empty('No series yet', `Find a series and tick off the ${S().many} you have ${S().did}. It always shows what is next.`, btn('tab', 'Find a series', { c: 'pri', v: 'add' }) + btn('newser', 'Make my own series'));
+    const l = lib.allSeries(side); if (!l.length) return acc.loading() || empty('No series yet', `Find a series and tick off the ${S().many} you have ${S().did}. It always shows what is next.`, btn('tab', 'Find a series', { c: 'pri', v: 'add' }) + btn('newser', 'Make my own series'));
     const rank = s => (s.state !== 'going' ? 2 : s.done ? 0 : 1); l.sort((a, b) => rank(a) - rank(b) || norm(a.name).localeCompare(norm(b.name)));
     return `<section class="card">${lst(l.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(s.next || s.main[0] || { title: s.name })}${text(s.name, '', bar(s) + `<small>${[count(s), stateLine(s) || (s.next && s.done ? 'Next: ' + esc(s.next.title) : ''), s.coming.length ? s.coming.length + ' coming' : ''].filter(Boolean).join('. ')}</small>`)}</button></li>`))}</section>${btn('tab', 'Find a series', { c: 'pri', v: 'add' })}${btn('newser', 'Make my own series')}`;
   },
@@ -129,16 +125,17 @@ const PAGES = {
     const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
     return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="Beach reads"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
   },
+  ...acc.PAGES,
   settings() {
     const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
-    return `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
-      <section class="card"><h2>Your library</h2><p>${plural(lib.all('books').length, 'book')} and ${plural(lib.allSeries('books').length, 'series')}, saved on this phone only. Sign-in and backup come next.</p>${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
+    return acc.card() + `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
+      <section class="card"><h2>What is in it</h2><p>${plural(lib.all('books').length, 'book')} and ${plural(lib.allSeries('books').length, 'series')}.</p>${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
       <section class="card"><h2>Book lookups</h2><p id="src" class="dim">Tap to see if the book sources are working.</p>${btn('src', 'Check the sources')}</section>
       <section class="card"><h2>Version</h2><p>${esc(LABEL)} (${BUILD})</p>${btn('check', 'Check for updates')}</section>
       <section class="card sm dim"><p>Book information from <a href="https://hardcover.app" target="_blank" rel="noopener">Hardcover</a> and <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Barcode reader: zxing-wasm (<a href="/zxing-license.txt" target="_blank" rel="noopener">licence</a>).</p><p><a href="/proof?v=${BUILD}">Stage 1 test results</a></p></section>`;
   }
 };
-const TITLE = { item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TITLE = { ...acc.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
@@ -156,8 +153,8 @@ function results() {
 function look() { const th = mem.get('theme') || 'auto', d = document.documentElement; d.dataset.side = side; d.dataset.theme = th === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : th; d.dataset.text = mem.get('text') || 'n'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(d).getPropertyValue('--bg').trim(); }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
 function draw() {
-  look(); const tab = TABS.includes(page.p), soon = !READY[side] && page.p !== 'settings', f = document.activeElement, key = f && f.dataset && f.dataset.a ? [f.dataset.a, f.dataset.v, f.dataset.d] : null, top = $('main').scrollTop;
-  $('brand').innerHTML = (tab ? '<img src="/icon.svg?v=__BUILD__" alt=""><h1>SagaPulse</h1>' : `<button class="ib" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${esc(TITLE[page.p]())}</h1>`) + (page.p === 'settings' ? '' : '<button class="ib" data-a="go" data-v="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>');
+  look(); const tab = TABS.includes(page.p), soon = !READY[side] && !['settings', 'signin', 'people', 'backup'].includes(page.p), f = document.activeElement, key = f && f.dataset && f.dataset.a ? [f.dataset.a, f.dataset.v, f.dataset.d] : null, top = $('main').scrollTop;
+  $('brand').innerHTML = (tab ? '<img src="/icon.svg?v=__BUILD__" alt=""><h1>SagaPulse</h1>' : `<button class="ib" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${esc(TITLE[page.p]())}</h1>`) + (tab ? acc.chip() : '') + (page.p === 'settings' ? '' : '<button class="ib" data-a="go" data-v="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>');
   $('sides').hidden = !tab; for (const b of $('sides').children) b.setAttribute('aria-pressed', b.dataset.v === side); for (const b of document.querySelectorAll('.tab')) b.dataset.v === page.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   $('view').innerHTML = soon ? empty('Movies are coming soon', 'This side is not built yet. It will work just like Books: series to tick off, tags, and what to watch next.', btn('side', 'Go to Books', { c: 'pri', v: 'books' })) : PAGES[page.p]();
   if (!soon && page.p === 'library') { results(); if ($('lq')) { $('lq').oninput = e => { L().q = e.target.value; L().n = 60; results(); }; $('ls').onchange = e => { L().sort = e.target.value; mem.set('sort-' + side, e.target.value); results(); }; } }
@@ -165,7 +162,7 @@ function draw() {
   if ($('tf')) $('tf').onsubmit = e => { e.preventDefault(); const n = $('tn').value; if (!tagKey(n)) return; const have = lib.tagNamed(side, n); if (have && !have.hidden) return toast(`You already have ${have.name}`); $('tn').blur(); act(`Made the tag ${n.trim()}`, () => lib.newTag(side, n)); };
   for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; lib.act(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
   if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
-  $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+  acc.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
 /* something arrived in the background: show it, but never while someone is typing */
 let late = false; const refresh = () => { if (/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
@@ -198,13 +195,18 @@ async function fetchSeries(sid, quiet) {
 /* covers, descriptions and tags for books that do not have them yet: 40 at a time, quietly */
 let filling = false; const missed = new Set();
 async function fill() {
-  if (filling || !pass || !navigator.onLine) return; filling = true;
+  if (filling || !acc.key || !navigator.onLine) return; filling = true;
   try { for (let i = 0; i < 40; i++) {
     const l = lib.need('books', 30 * 864e5).filter(r => r.startsWith('hc') && !missed.has(r)).slice(0, 40); if (!l.length) break;
     const d = await api('books?side=books&ids=' + l.join(','), { quiet: true }); for (const b of d.books) lib.learn('books', b); for (const r of l) if (!d.books.some(b => b.id === r || b.was === r)) missed.add(r); refresh();
   } } catch (e) { if (!(e instanceof Trouble)) console.error(e); } filling = false;
 }
-function freshen() { if (!pass || !navigator.onLine) return; for (const s of lib.allSeries('books').filter(s => !s.own && s.at < Date.now() - 7 * 864e5).sort((a, b) => a.at - b.at).slice(0, 4)) if (side === 'books') fetchSeries(s.id, true); }
+/* series lists that are missing (a new phone) or a week old: one after another, so a big library never asks for everything at once */
+let freshing = false; const tried = new Set();
+async function freshen() {
+  if (freshing || !acc.key || !navigator.onLine || side !== 'books') return; freshing = true; let old = 0;
+  for (const s of lib.allSeries('books').filter(s => !s.own && s.at < Date.now() - 7 * 864e5).sort((a, b) => a.at - b.at)) { if (tried.has(s.id) || (s.at && ++old > 4) || side !== 'books' || !navigator.onLine) continue; tried.add(s.id); await fetchSeries(s.id, true); } freshing = false;
+}
 
 /* ---------- celebrations ---------- */
 function party() { if (calm()) return; const b = document.createElement('div'); b.id = 'party'; b.innerHTML = Array.from({ length: 46 }, (_, i) => { const a = Math.random() * 6.28, r = 90 + Math.random() * 260; return `<i style="background:${['#f0ab3f', '#1f8a5c', '#ff7a66', '#5b8def', '#f4ead2'][i % 5]};--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r + 160)}px;--r:${Math.round(Math.random() * 900 - 450)}deg"></i>`; }).join(''); document.body.append(b); setTimeout(() => b.remove(), 1800); }
@@ -226,7 +228,7 @@ const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => 
 
 /* ---------- what every button does ---------- */
 const A = {
-  side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); },
+  ...acc.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); },
   tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
   go(v) { open(v, { sid: page.sid }); }, back() { history.state && history.state.root ? A.tab('home') : history.back(); }, item(v) { open('item', { ref: v }); }, ser(v) { open('ser', { sid: v }); }, shut() { shut(); },
   tagsp() { side = 'books'; open('tagman'); }, more() { page.more = true; draw(); }, retry() { page.err = null; draw(); },
@@ -283,7 +285,7 @@ const A = {
   thide(v) { const t = lib.tag(side, v); shut(); act(t.hidden ? `${t.name} shows again` : `Hid ${t.name}`, () => lib.hideTag(side, v, !t.hidden)); }, tdel(v) { const t = lib.tag(side, v); shut(); act(`Deleted ${t.name}`, () => lib.deleteTag(side, v)); },
   /* settings */
   text(v) { mem.set('text', v); draw(); }, theme(v) { mem.set('theme', v); draw(); },
-  wipe() { lib.clearOut(); peek.clear(); missed.clear(); caches.delete('sagapulse-covers').catch(() => {}); toast('Cleared. It comes back when there is signal.'); draw(); fill(); freshen(); },
+  wipe() { lib.clearOut(); peek.clear(); missed.clear(); tried.clear(); caches.delete('sagapulse-covers').catch(() => {}); toast('Cleared. It comes back when there is signal.'); draw(); fill(); freshen(); },
   async src() { $('src').textContent = 'Checking.'; try { const d = await api('state'); if ($('src')) $('src').innerHTML = d.sources.filter(s => s.side === 'books').map(s => `<span style="display:block" class="${s.key && !s.err ? '' : 'note'}">${esc(s.name)}: ${esc(!s.key ? 'its key has not been added in Cloudflare' : s.err || 'working' + (s.daily ? ', ' + s.daily : ''))}</span>`).join(''); } catch (e) { if ($('src')) $('src').textContent = e.message; } },
   async check() { try { const b = await live(); b === BUILD ? toast(`You have the latest version (${BUILD})`) : update(b); } catch (e) { toast(e instanceof TypeError ? 'Checking for updates needs a connection' : 'Could not check right now'); } }, update() { update(newer); }
 };
@@ -292,20 +294,21 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 /* ---------- updates: the server says which version is newest ---------- */
 let newer = null, looked = 0;
 async function live() { const r = await fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('health'); const b = (await r.json()).build; if (!b) throw new Error('health'); return b; }
-async function update(b) { mem.set('updTo', JSON.stringify({ b, at: Date.now(), n: ((JSON.parse(mem.get('updTo') || 'null') || {}).b === b ? 1 : 0) })); try { const r = await navigator.serviceWorker.getRegistration(); if (r) await Promise.race([r.update(), new Promise(k => setTimeout(k, 4000))]); for (const k of await caches.keys()) if (k !== 'sagapulse-covers') await caches.delete(k); } catch (e) {} location.reload(); }
+/* the saved copies are left alone here: the new service worker saves its own first, then clears the old one, so there is always one to open with no signal */
+async function update(b) { mem.set('updTo', JSON.stringify({ b, at: Date.now(), n: ((JSON.parse(mem.get('updTo') || 'null') || {}).b === b ? 1 : 0) })); try { const r = await navigator.serviceWorker.getRegistration(); if (r) await Promise.race([r.update(), new Promise(k => setTimeout(k, 4000))]); } catch (e) {} location.reload(); }
 async function quiet() { if (Date.now() - looked < 8000 || document.hidden) return; looked = Date.now(); try { const b = await live(); if (b !== BUILD) { newer = b; if (mem.get('updSeen') !== b) { mem.set('updSeen', b); $('upd').hidden = false; } } } catch (e) {} }
 { const t = JSON.parse(mem.get('updTo') || 'null'); if (t) { if (t.b === BUILD) { mem.set('updTo', null); setTimeout(() => toast('Updated to ' + BUILD), 400); } else if (!t.n && Date.now() - t.at < 120000) setTimeout(() => update(t.b), 6000); else mem.set('updTo', null); } }
 
 /* ---------- start ---------- */
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (Scan.live) shut(); } else { quiet(); fill(); refresh(); } });
-addEventListener('online', () => { if (page.err) { page.err = null; refresh(); } quiet(); fill(); freshen(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (Scan.live) shut(); } else { quiet(); fill(); refresh(); acc.run(); } if (document.hidden) acc.run(); });
+addEventListener('online', () => { if (page.err) { page.err = null; refresh(); } quiet(); acc.run().then(() => { fill(); freshen(); acc.others(); }); });
 (async () => {
-  page = { p: 'home', tab: 'home', side, root: true }; history.replaceState(page, ''); look();
-  try { const [m, o] = await Promise.all([DB.all('mine'), DB.all('out')]); lib.merge(m); for (const x of o) lib.out.set(x.k, x.x); lib.touch(); } catch (e) { toast('This browser will not save anything (a private window?). Your changes are lost when you close it.', null, 12000); }
-  draw(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('BroadcastChannel' in window) { chan = new BroadcastChannel('sagapulse'); chan.onmessage = e => { lib.merge(e.data); refresh(); }; }   // the same library open twice
+  page = { p: 'home', tab: 'home', side, root: true }; history.replaceState(page, ''); look(); let sync = null;
+  try { const [m, o] = await Promise.all([acc.store.all('mine'), acc.store.all('out')]); lib.merge(m.filter(r => r.id[0] !== '~')); sync = m.find(r => r.id === '~sync'); for (const x of o) lib.out.set(x.k, x.x); lib.touch(); } catch (e) { toast('This browser will not save anything (a private window?). Your changes are lost when you close it.', null, 12000); }
+  if (acc.start()) open('signin'); else draw(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('BroadcastChannel' in window) { chan = new BroadcastChannel('sagapulse-' + acc.who); chan.onmessage = e => { lib.merge(e.data); refresh(); }; }   // the same library open twice
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.addEventListener('controllerchange', quiet)).catch(() => {});
-  fill(); freshen(); setTimeout(quiet, 2500);
+  setTimeout(quiet, 2500); await acc.begin(sync); fill(); freshen();
 })();
-window.__saga = { lib, api: n => { pass = n; } };
+window.__saga = { lib, acc };
 })();
