@@ -2,7 +2,7 @@
 import { arrange, suggest, today } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
-const LOADER = 's1', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+const LOADER = 's2', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -42,7 +42,7 @@ async function api(request, env, p, url) {
     const c = (q.get('code') || '').replace(/[\s-]/g, '').toUpperCase(); if (!isbnOk(c)) return json({ error: 'That is not a book number. It has 13 digits and starts with 978 or 979, or has 10 characters.' }, 400);
     let b = null, first = null; try { b = await hardcover.isbn(env, c); } catch (e) { if (!(e instanceof SourceError)) throw e; first = e; }
     if (b) return json({ from: 'Hardcover', book: b });
-    const o = await openlibrary.isbn(env, c); return o ? json({ from: 'Open Library', book: { ...o, words: undefined, tags: suggest('books', o.words, null) }, trouble: first && first.message }) : json({ error: 'No book found with that number.' + (first ? ' ' + first.message : '') }, 404);
+    const o = await openlibrary.isbn(env, c); return o ? json({ from: 'Open Library', book: { ...o, words: undefined, tags: suggest('books', o.words, null, o.title) }, trouble: first && first.message }) : json({ error: 'No book found with that number.' + (first ? ' ' + first.message : '') }, 404);
   }
   return json({ error: 'not_found' }, 404);
 }

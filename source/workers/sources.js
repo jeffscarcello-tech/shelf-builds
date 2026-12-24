@@ -1,5 +1,5 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
-import { norm, strongGenres } from './rules.js';
+import { norm, strongGenres, tagOf } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
 const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
@@ -54,16 +54,21 @@ async function hc(env, query, variables) {
 const docs = d => { let r = d.search && d.search.results; if (typeof r === 'string') r = JSON.parse(r); return ((r && r.hits) || []).map(h => h.document); };
 const BOOK = 'id title slug release_date release_year users_count compilation is_partial_book canonical_id literary_type_id image { url }';
 const bookOf = b => ({ id: 'hc' + b.id, title: b.title, year: b.release_year || null, date: b.release_date || null, users: b.users_count || 0, cover: (b.image && b.image.url) || null, link: 'https://hardcover.app/books/' + b.slug });
+/* which search result is the book: by this author, never a box set; the exact title first, then "Title: subtitle", then the most shelved */
+export function pickBook(list, q, by) {
+  const want = norm(q), rank = b => { const t = norm(b.title); return t === want ? 2 : t.startsWith(want + ' ') ? 1 : 0; };
+  return list.filter(b => !b.compilation && !/\b(box(ed)? set|books? set|collection)\b/i.test(b.title) && (!by || (b.author_names || []).some(a => norm(a).includes(norm(by))))).sort((a, b) => rank(b) - rank(a) || (b.users_count || 0) - (a.users_count || 0)).map(b => ({ ...b, rank: rank(b) }))[0] || null;
+}
 export const hardcover = {
-  findSeries: (env, q, fresh) => cached(env, 'hardcover', 'fs3:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Series",per_page:10,page:1){results}}', { q })).map(s => ({ id: +s.id, name: s.name, by: s.author_name || (s.author && s.author.name) || '', main: s.primary_books_count || 0, all: s.books_count || 0, readers: s.readers_count || 0 })), fresh),
+  findSeries: (env, q, fresh) => cached(env, 'hardcover', 'fs4:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Series",per_page:10,page:1){results}}', { q })).map(s => ({ id: +s.id, name: s.name, by: s.author_name || (s.author && s.author.name) || '', main: s.primary_books_count || 0, all: s.books_count || 0, readers: s.readers_count || 0 })).filter(s => s.main || s.all).sort((a, b) => b.readers - a.readers), fresh),
   series: (env, id, fresh) => cached(env, 'hardcover', 's3:' + id, async () => {
     const d = await hc(env, 'query($id:Int!){book_series(where:{series_id:{_eq:$id},book:{canonical_id:{_is_null:true}}},order_by:[{position:asc_nulls_last},{book:{users_count:desc}}],limit:900){position compilation book{' + BOOK + '}}}', { id: +id });
     /* left out: box sets, parts of a book, and unnumbered entries hardly anyone has shelved (mostly foreign copies and mistakes) */
     return d.book_series.filter(r => r.book && !r.compilation && !r.book.compilation && !r.book.is_partial_book && r.book.title).map(r => ({ ...bookOf(r.book), pos: r.position })).filter(b => b.pos != null || b.users >= 5);
   }, fresh),
-  book: (env, q, by, fresh) => cached(env, 'hardcover', 'b3:' + norm(q) + '|' + norm(by), async () => {
-    const all = docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:10,page:1){results}}', { q: q + (by ? ' ' + by : '') }));
-    const good = all.filter(b => !b.compilation && (!by || (b.author_names || []).some(a => norm(a).includes(norm(by))))), pick = good.find(b => norm(b.title) === norm(q)) || good[0] || null;
+  book: (env, q, by, fresh) => cached(env, 'hardcover', 'b4:' + norm(q) + '|' + norm(by), async () => {
+    const look = async t => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q: t }));
+    let all = await look(q), pick = pickBook(all, q, by); if (by && !(pick && pick.rank === 2)) { all = [...all, ...(await look(q + ' ' + by))]; pick = pickBook(all, q, by); }
     if (!pick) return null;
     const d = await hc(env, 'query($id:Int!){books(where:{id:{_eq:$id}},limit:1){' + BOOK + ' cached_tags}}', { id: +pick.id }), b = d.books[0]; if (!b) return null;
     const g = (b.cached_tags && (b.cached_tags.Genre || b.cached_tags.genre)) || [];
@@ -82,15 +87,22 @@ async function tm(env, path, q) {
   const r = await call(env, 'tmdb', u, { headers: { accept: 'application/json', ...(v4 ? { Authorization: 'Bearer ' + k } : {}) } }, 500);
   await note(env, 'tmdb'); return r.body;
 }
+/* tags TMDB has a genre for: there its genre decides, not a loose keyword */
+const GENRES = new Set(['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'Historical', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western']);
 const movieOf = m => ({ id: 'tm' + m.id, title: m.title, date: m.release_date || null, year: m.release_date ? +m.release_date.slice(0, 4) : null, cover: m.poster_path ? 'https://image.tmdb.org/t/p/w185' + m.poster_path : null, link: 'https://www.themoviedb.org/movie/' + m.id });
 export const tmdb = {
   findSeries: (env, q, fresh) => cached(env, 'tmdb', 'fs1:' + norm(q), async () => ((await tm(env, '/search/collection', { query: q })).results || []).slice(0, 10).map(c => ({ id: c.id, name: c.name, by: '' })), fresh),
   series: (env, id, fresh) => cached(env, 'tmdb', 's1:' + id, async () => (((await tm(env, '/collection/' + +id)) || {}).parts || []).map(movieOf), fresh),
-  movie: (env, q, year, fresh) => cached(env, 'tmdb', 'm1:' + norm(q) + '|' + (year || ''), async () => {
+  movie: (env, q, year, fresh) => cached(env, 'tmdb', 'm2:' + norm(q) + '|' + (year || ''), async () => {
     const all = (await tm(env, '/search/movie', { query: q, primary_release_year: year })).results || [], pick = all.find(m => norm(m.title) === norm(q)) || all[0]; if (!pick) return null;
     const m = await tm(env, '/movie/' + pick.id, { append_to_response: 'keywords' });
-    return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name)] };
-  }, fresh)
+    return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name).filter(w => !GENRES.has(tagOf(w)))] };
+  }, fresh),
+  /* movies named after the series that its list leaves out. Only ever offered, never added by themselves. */
+  near: (env, name, parts, fresh) => cached(env, 'tmdb', 'n1:' + norm(name), async () => {
+    const want = norm(name.replace(/ collection$/i, '')), all = []; for (const page of [1, 2]) { const r = await tm(env, '/search/movie', { query: want, page }); all.push(...(r.results || [])); if (page >= (r.total_pages || 1)) break; }
+    return all.filter(m => (' ' + norm(m.title) + ' ').includes(' ' + want + ' ') && (m.vote_count >= 100 || !m.release_date)).map(movieOf);
+  }, fresh).then(l => l.filter(m => !parts.some(p => p.id === m.id)))
 };
 
 /* ---------- Open Library: backup for titles, ISBN and subjects ---------- */
