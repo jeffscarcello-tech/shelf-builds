@@ -28,7 +28,6 @@ export function fakeWorld(files = {}) {
   globalThis.fetch = async (u, o = {}) => {
     const s = String(u), url = /^https?:/.test(s) ? new URL(s) : null; if (!url || url.hostname === 'localhost') return real(u, o); world.calls.push({ host: url.hostname, path: url.pathname, headers: o.headers || {} });
     const bad = m => (m === 'key' ? J({ error: 'invalid_token' }, 401) : m === 'limit' ? J({ error: 'Too Many Requests' }, 429, { 'Retry-After': '0' }) : m === 'down' ? J({}, 500) : m === 'gone' ? Promise.reject(new TypeError('no network')) : null);
-    if (url.hostname === 'api.resend.com') { if (world.mail === 'down') return J({}, 500); const m = JSON.parse(o.body); world.mails.push({ ...m, key: o.headers.Authorization }); return J({ id: 'x' }); }
     if (url.hostname === 'api.hardcover.app') {
       const x = bad(world.hc); if (x) return x; const { query, variables: v } = JSON.parse(o.body), h = { RateLimit: '"Free";r=8;t=0, "daily";r=4231;t=51234' }, D = d => J({ data: d }, 200, h);
       if (query.includes('"Series"')) return D({ search: { results: { hits: /harry/i.test(v.q) ? [{ document: { id: '7', name: 'Harry Potter', author_name: 'J.K. Rowling', primary_books_count: 7, books_count: 20, readers_count: 9000 } }, { document: { id: '8', name: 'Harry Potter Fan Studies', author_name: 'Someone Else', books_count: 2, readers_count: 3 } }] : [] } } });
@@ -54,9 +53,11 @@ export function fakeWorld(files = {}) {
   };
 }
 export const makeEnv = o => ({ DB: makeD1(), ADMIN_PASSWORD: 'pw-test', HARDCOVER_KEY: 'Bearer test-key', TMDB_KEY: 'k'.repeat(120), CONTACT_EMAIL: 'test@example.com', ...o });
+/* Cloudflare's email setting on the Worker. It refuses what the real one refuses */
+export const mailOn = { MAIL_FROM: 'codes@example.com', EMAIL: { async send(m) { if (typeof m.to !== 'string' || !m.from.email || !m.from.name || !m.subject || !m.text) throw new TypeError('bad message'); if (world.mail === 'down') throw Object.assign(new Error('down'), { code: 'E_DELIVERY_FAILED' }); world.mails.push({ ...m, to: [m.to] }); return { messageId: 'x' }; } } };
 export async function install(env) { const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist'), w = []; fakeWorld({ 'test/build.txt': fs.readFileSync(path.join(dist, 'build.txt'), 'utf8'), 'test/app.json': fs.readFileSync(path.join(dist, 'app.json'), 'utf8') }); await updater.scheduled({}, { TEST_DB: env.DB }, { waitUntil: p => w.push(p) }); await Promise.all(w); }
 export async function serve(env, port = 0) {
-  const s = http.createServer(async (q, a) => { const c = []; for await (const x of q) c.push(x); try { const r = await loader.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: { 'CF-Connecting-IP': '1.1.1.1', ...q.headers }, body: ['GET', 'HEAD'].includes(q.method) ? undefined : Buffer.concat(c) }), env); a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); } catch (e) { console.error(e); a.writeHead(500); a.end(); } });
+  const s = http.createServer(async (q, a) => { const c = []; for await (const x of q) c.push(x); try { const r = await loader.fetch(new Request('http://' + (q.headers.host || 'localhost') + q.url, { method: q.method, headers: { 'CF-Connecting-IP': '1.1.1.1', ...q.headers }, body: ['GET', 'HEAD'].includes(q.method) ? undefined : Buffer.concat(c) }), env); a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); } catch (e) { console.error(e); a.writeHead(500); a.end(); } });
   await new Promise(r => s.listen(port, r)); return { url: 'http://localhost:' + s.address().port, close: () => { s.closeAllConnections(); s.close(); } };
 }
 export function checker() { let n = 0, bad = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('  FAIL', m); } }; ok.end = name => { console.log(`${name}: ${n - bad} of ${n} passed`); if (bad) process.exitCode = 1; }; return ok; }

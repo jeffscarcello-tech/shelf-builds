@@ -1,19 +1,19 @@
 # Status
 
-**Stage 3, sign-in, separate libraries, sync and backup: built and tested on branch `claude/project-thread-11sqdo`, Dec 24 2026.** The page waits for the owner's yes to merge, which puts it on the test site. Stages 1 and 2 are done.
+**Stage 3 is done: sign-in by emailed code or Face ID, separate libraries, sync and backup. Dec 24 2026.** Stage 4 is next, in its own thread.
 
-## Installed (seen Dec 24 2026)
+## Installed (Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224d (Books v0.4) | Settings, Version |
-| Test site page waiting for the yes | sp-20261224e (Books v0.5) | same |
-| Test site server | loader s5, commit 3f0cd85 | `/api/health` |
-| Updater `sagapulse-updater` | u2, checks main every 5 minutes | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224f (Books v0.6) | Settings, Version |
+| Test site server | loader s6 | `/api/health` |
+| Updater `sagapulse-updater` | u3, checks main every 5 minutes | `/api/health` |
 
 No live site.
 
 ## Stage 3: what works
-- Sign in with an emailed 6-digit code. The very first sign-in also needs the site password and becomes the family owner. Until email is switched on, the code shows on the screen, but only on a phone that has given the site password.
+- Sign in with an emailed 6-digit code, sent by Cloudflare from sagapulse.shotpulse.app. The very first sign-in also needs the site password and becomes the family owner. If an email cannot go out, the code shows on the screen, but only on a phone that has given the site password.
+- Face ID (or Touch ID, a fingerprint, Windows Hello) as a second way in: offered once after a code, or in Settings. It belongs to one web address, so everyone turns it on again on the live site.
 - Only invited addresses can sign in. A stranger gets the same answer as family, and no email.
 - One library for each person. Children without email sit under a parent, and a phone can be kept to one child's library.
 - Phones stay in step, field by field: two phones that change the same book with no signal both keep their work. Undo works across phones.
@@ -22,7 +22,7 @@ No live site.
 - The updater leaves the saved offline page alone, so losing signal in the middle of an update no longer stops the app from opening.
 - Tested with made-up people: server and accounts, every new screen at phone and computer size, light and dark, up to Largest text, several phones at once, updating from the Stage 2 version with books on the phone, 1,000 books and 1,000 movies.
 - Tried on the real test database with a made-up person, deleted afterwards: saving 1,500 fields, newest wins, the daily copy, and a real Dune lookup on the new server.
-- Not tested on a real iPhone: signing in, the code filling itself in, saving and opening the backup file, two real phones, days offline. No real email has been sent.
+- Not tested on a real iPhone: signing in, the code filling itself in, saving and opening the backup file, two real phones, days offline, Face ID itself (tested with a pretend one), and a real sign-in email arriving.
 
 ## Stage 2: what works
 - Home (reading now, next up), Library (search, filters, sort, covers or list, select several), Series (check-off, "I've read them all", "Add the rest to my list", own series, reorder, fix), Add (search, barcode, by hand), item page, tags, Settings. Undo on every change. Movies side says "coming soon".
@@ -49,15 +49,14 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Yes to merge the Stage 3 pull request.
-- Yes or no to real sign-in emails from the test site, and the Resend key as the secret `RESEND_API_KEY` on `sagapulsetest`.
-- Then try it on the iPhone.
+- Try sign-in on the iPhone: emailed code, Face ID, then a second phone or computer.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
 - An undated book numbered after the last dated one shows as Coming.
+- Sign-in emails go through Cloudflare, not Resend. Free: 3,000 a month and 200 a day, shared with the other apps. SagaPulse stops itself at 40 a day.
 - The GitHub webhook is skipped for now. The 5-minute check is enough.
 - The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
 
 ## Next
-- Stage 4, as in the brief, at medium effort. Next build sp-<date>a, loader s6, updater u3.
+- Stage 4, as in the brief, at medium effort. Next build sp-<date>a, loader s7, updater u4.
