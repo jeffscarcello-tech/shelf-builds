@@ -1,5 +1,5 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
-import { norm, strongGenres, tagOf, joinSeries } from './rules.js';
+import { norm, strongGenres, suggest, tagOf, joinSeries } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
 const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
@@ -43,9 +43,11 @@ async function call(env, src, url, opt, wait = 1100) {
 const key = (env, name, src) => { const k = (env[name] || '').trim().replace(/^bearer\s+/i, ''); if (!k) throw new SourceError(src, 'nokey', 'The ' + NAMES[src] + ' key has not been added yet.'); return k; };
 
 /* ---------- Hardcover: book series, books, genres, ISBN ---------- */
-let hcLast = 0;
+/* 60 a minute with a burst of 10 allowed: up to 6 go at once, then one a second. Each caller books its own turn, so two at the same time never share one. */
+let hcFree = 0;
+function hcTurn() { const now = Date.now(); hcFree = Math.max(hcFree, now - 5 * 1050) + 1050; return Math.max(0, hcFree - now - 1050); }
 async function hc(env, query, variables) {
-  const k = key(env, 'HARDCOVER_KEY', 'hardcover'), gap = 1050 - (Date.now() - hcLast); if (gap > 0) await sleep(gap); hcLast = Date.now();   // 60 a minute
+  const k = key(env, 'HARDCOVER_KEY', 'hardcover'), wait = hcTurn(); if (wait > 0) await sleep(wait);
   const r = await call(env, 'hardcover', 'https://api.hardcover.app/v1/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + k, 'User-Agent': 'SagaPulse (private family library)' }, body: JSON.stringify({ query, variables }) });
   const d = r.body; if (!d || d.errors || d.error || !d.data) throw new SourceError('hardcover', 'changed', 'Hardcover did not understand the question: ' + String(d && (d.errors && (d.errors[0].message || d.errors[0]) || d.error) || 'empty answer').slice(0, 200));
   const left = /"daily";r=(\d+)/.exec(r.headers.get('RateLimit') || ''); await note(env, 'hardcover', null, left ? left[1] + ' of 5,000 left today' : null);
@@ -54,6 +56,13 @@ async function hc(env, query, variables) {
 const docs = d => { let r = d.search && d.search.results; if (typeof r === 'string') r = JSON.parse(r); return ((r && r.hits) || []).map(h => h.document); };
 const BOOK = 'id title slug release_date release_year users_count compilation is_partial_book canonical_id literary_type_id image { url }';
 const bookOf = b => ({ id: 'hc' + b.id, title: b.title, year: b.release_year || null, date: b.release_date || null, users: b.users_count || 0, cover: (b.image && b.image.url) || null, link: 'https://hardcover.app/books/' + b.slug });
+const plainText = (t, max) => { t = String(t || '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;|&rsquo;/g, "'").replace(/&amp;/g, '&').replace(/\n\s*\n+/g, '\n').trim(); return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '\u2026' : t; };
+/* one book as the app keeps it. Its best-known series comes first; tags are our own words, picked by the table in rules.js */
+function detailOf(b) {
+  const g = (b.cached_tags && (b.cached_tags.Genre || b.cached_tags.genre)) || [], by = [...new Set((b.contributions || []).filter(c => c.author && c.author.name && (!c.contribution || /^author$/i.test(c.contribution))).map(c => c.author.name))].slice(0, 3).join(', '), seen = new Set();
+  const series = (b.book_series || []).filter(s => s.series && !seen.has(s.series.id) && seen.add(s.series.id)).sort((x, y) => (y.id === b.featured_book_series_id) - (x.id === b.featured_book_series_id)).slice(0, 5).map(s => ({ id: 'hc' + s.series.id, name: s.series.name, pos: s.position }));
+  return { ...bookOf(b), by, desc: plainText(b.description, 1200), tags: suggest('books', strongGenres(g), b.literary_type_id, b.title), series };
+}
 /* which search result is the book: by this author, never a box set; the exact title first, then "Title: subtitle", then the most shelved */
 export function pickBook(list, q, by) {
   const want = norm(q), rank = b => { const t = norm(b.title); return t === want ? 2 : t.startsWith(want + ' ') ? 1 : 0; };
@@ -86,7 +95,26 @@ export const hardcover = {
     const f = code.length === 10 ? 'isbn_10' : 'isbn_13', d = await hc(env, 'query($c:String!){editions(where:{' + f + ':{_eq:$c}},limit:5){id book{' + BOOK + ' book_series{position series{id name}}}}}', { c: code });
     const b = d.editions.map(e => e.book).filter(Boolean).sort((a, b) => (b.users_count || 0) - (a.users_count || 0))[0]; if (!b) return null;
     return { ...bookOf(b), id: 'hc' + (b.canonical_id || b.id), series: (b.book_series || []).filter(s => s.series).map(s => ({ id: s.series.id, name: s.series.name, pos: s.position })) };
-  }, fresh)
+  }, fresh),
+  /* everything the app shows about some books, in one question. A duplicate entry is answered with the real book, and says so in "was". */
+  details: async (env, ids, fresh) => {
+    const want = [...new Set(ids.map(i => +String(i).replace(/^hc/, '')).filter(i => i > 0))].slice(0, 40), got = new Map(); if (!want.length) return [];
+    if (!fresh) for (const r of (await env.DB.prepare('SELECT k, v, at FROM cache WHERE k IN (' + want.map((_, i) => '?' + (i + 1)).join(',') + ')').bind(...want.map(i => 'hardcover:d1:' + i)).all()).results) if (Date.now() - r.at < TTL.hardcover) got.set(+r.k.slice(13), JSON.parse(r.v));
+    const ask = async l => (await hc(env, 'query($ids:[Int!]!){books(where:{id:{_in:$ids}},limit:40){' + BOOK + ' description cached_tags featured_book_series_id contributions{contribution author{name}} book_series{id position series{id name}}}}', { ids: l })).books;
+    const left = want.filter(i => !got.has(i));
+    if (left.length) try {
+      const first = await ask(left), moved = first.filter(b => b.canonical_id), real = moved.length ? await ask([...new Set(moved.map(b => b.canonical_id))]) : [], put = [];
+      for (const i of left) { let b = first.find(x => x.id === i); if (b && b.canonical_id) b = real.find(x => x.id === b.canonical_id) || b; if (!b || !b.title) continue; const d = detailOf(b); if (b.id !== i) d.was = 'hc' + i; got.set(i, d); put.push(env.DB.prepare('INSERT OR REPLACE INTO cache (k, src, v, at) VALUES (?1, ?2, ?3, ?4)').bind('hardcover:d1:' + i, 'hardcover', JSON.stringify(d), Date.now())); }
+      if (put.length) await env.DB.batch(put);
+    } catch (e) { const err = e instanceof SourceError ? e : new SourceError('hardcover', 'down', 'Hardcover could not be reached.'); await note(env, 'hardcover', err); throw err; }
+    return want.map(i => got.get(i)).filter(Boolean);
+  },
+  /* a title, author or series typed in the search box: the books that match, best first, each once */
+  look: async (env, q, fresh) => {
+    const ids = await cached(env, 'hardcover', 'q1:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q })).filter(b => !b.compilation && b.title).map(b => 'hc' + b.id), fresh);
+    const seen = new Set(), list = []; for (const b of await hardcover.details(env, ids)) { const k = norm(b.title) + '|' + norm(b.by); if (!seen.has(b.id) && !seen.has(k) && !/\b(box(ed)? set|books? set)\b/i.test(b.title)) { seen.add(b.id); seen.add(k); list.push(b); } }
+    const top = Math.max(0, ...list.map(b => b.users)), known = list.filter(b => b.users >= Math.min(5, top / 100)); return (known.length >= 3 ? known : list).slice(0, 15);   // hardly-shelved copies only when there is little else
+  }
 };
 
 /* ---------- TMDB: movie series, movies, genres and keywords ---------- */
@@ -143,8 +171,12 @@ async function ol(env, path) {
   await note(env, 'openlibrary'); return r.body;
 }
 const olOf = d => ({ id: d.key, title: d.title, by: (d.author_name || [])[0] || '', year: d.first_publish_year || null, cover: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : null, link: 'https://openlibrary.org' + d.key, words: (d.subject || []).slice(0, 60) });
+/* the same shape as a Hardcover book, but Open Library knows no series */
+const olBook = d => { const { words, id, ...b } = olOf(d); return { ...b, id: 'ol' + id.split('/').pop(), date: null, desc: '', tags: suggest('books', words, null, b.title), series: [] }; };
 const OLF = '&fields=key,title,author_name,first_publish_year,cover_i,subject&limit=3';
 export const openlibrary = {
+  look: (env, q, fresh) => cached(env, 'openlibrary', 'q1:' + norm(q), async () => { const d = await ol(env, '/search.json?q=' + encodeURIComponent(q) + OLF.replace('limit=3', 'limit=12')); return ((d && d.docs) || []).filter(x => x.key && x.title).map(olBook); }, fresh),
+  code: (env, code, fresh) => cached(env, 'openlibrary', 'c1:' + code, async () => { const d = await ol(env, '/search.json?isbn=' + encodeURIComponent(code) + OLF); return d && d.docs && d.docs[0] ? olBook(d.docs[0]) : null; }, fresh),
   isbn: (env, code, fresh) => cached(env, 'openlibrary', 'i1:' + code, async () => { const d = await ol(env, '/search.json?isbn=' + encodeURIComponent(code) + OLF); return d && d.docs && d.docs[0] ? olOf(d.docs[0]) : null; }, fresh),
   book: (env, q, by, fresh) => cached(env, 'openlibrary', 'b1:' + norm(q) + '|' + norm(by), async () => { const d = await ol(env, '/search.json?title=' + encodeURIComponent(q) + (by ? '&author=' + encodeURIComponent(by) : '') + OLF); return d && d.docs && d.docs[0] ? olOf(d.docs[0]) : null; }, fresh)
 };

@@ -2,7 +2,7 @@
 import { arrange, suggest, today } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
-const LOADER = 's3', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+const LOADER = 's4', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -23,10 +23,44 @@ async function signIn(request, env) {
   const till = String(Date.now() + PASS_DAYS * 86400000); return json({ pass: till + '.' + await sign(env, till) });
 }
 
+/* ---------- the app's questions (books; movies come in Stage 5) ---------- */
+/* Hardcover first. When it is down or knows nothing, Open Library answers, and "trouble" says why. */
+async function either(env, first, second) {
+  let got = null, bad = null; try { got = await first(); } catch (e) { if (!(e instanceof SourceError)) throw e; bad = e; }
+  if (got && (!Array.isArray(got) || got.length)) return { from: 'Hardcover', got };
+  try { got = await second(); } catch (e) { if (!(e instanceof SourceError)) throw e; if (bad) throw bad; got = null; }
+  return { from: 'Open Library', got, trouble: bad ? bad.message : undefined };
+}
+async function books(env, p, q) {
+  if (p === 'look') {
+    const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 2) return json({ error: 'Type at least 2 letters.' }, 400);
+    const [b, series] = await Promise.all([either(env, () => hardcover.look(env, s), () => openlibrary.look(env, s)), hardcover.findSeries(env, s).catch(e => { if (!(e instanceof SourceError)) throw e; return []; })]);
+    const top = Math.max(0, ...series.map(x => x.readers)); return json({ from: b.from, trouble: b.trouble, books: b.got || [], series: series.filter(x => x.readers >= top / 200).slice(0, 5).map(x => ({ ...x, id: 'hc' + x.id })) });
+  }
+  if (p === 'books') return json({ books: await hardcover.details(env, (q.get('ids') || '').split(',')) });
+  if (p === 'list') { const id = +(q.get('id') || '').replace(/^hc/, ''); if (!(id > 0)) return json({ error: 'No such series.' }, 400); return json({ id: 'hc' + id, items: await hardcover.series(env, id) }); }
+  if (p === 'code') {
+    const c = (q.get('c') || '').replace(/[\s-]/g, '').toUpperCase(); if (!isbnOk(c)) return json({ error: 'That is not a book number. It has 13 digits and starts with 978 or 979, or has 10 characters.' }, 400);
+    const r = await either(env, async () => { const b = await hardcover.isbn(env, c); return b && ((await hardcover.details(env, [b.id]))[0] || null); }, () => openlibrary.code(env, c));
+    return r.got ? json({ from: r.from, trouble: r.trouble, book: r.got }) : json({ error: 'No book found with that number.' + (r.trouble ? ' ' + r.trouble : '') }, 404);
+  }
+  return null;
+}
+/* covers come through here so the phone can keep them for later. Only from the two book sources, only pictures, never bigger than 6 MB. */
+const COVERS = { 'assets.hardcover.app': /^\//, 'covers.openlibrary.org': /^\/b\/id\// };
+async function cover(url) {
+  let u; try { u = new URL(url.searchParams.get('u')); } catch (e) { return res('Not found', 'text/plain', {}, 404); }
+  if (u.protocol !== 'https:' || u.port || !Object.hasOwn(COVERS, u.hostname) || !COVERS[u.hostname].test(u.pathname)) return res('Not found', 'text/plain', {}, 404);
+  let r; try { r = await fetch(u.href, { signal: AbortSignal.timeout(15000), cf: { cacheEverything: true, cacheTtl: 2592000 } }); } catch (e) { return res('No picture', 'text/plain', {}, 502); }
+  const type = (r.headers.get('Content-Type') || '').split(';')[0]; if (!r.ok || !/^image\/(jpeg|png|webp|gif|avif)$/.test(type) || +(r.headers.get('Content-Length') || 0) > 6e6) return res('No picture', 'text/plain', {}, 404);
+  return res(r.body, type, { 'Cache-Control': 'public, max-age=2592000' });
+}
+
 /* ---------- the proof page's questions ---------- */
 export const isbnOk = c => (/^97[89]\d{10}$/.test(c) ? [...c].reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0 : /^\d{9}[\dX]$/.test(c) ? [...c].reduce((s, d, i) => s + (d === 'X' ? 10 : +d) * (10 - i), 0) % 11 === 0 : false);
 async function api(request, env, p, url) {
   const q = url.searchParams, side = q.get('side') === 'movies' ? 'movies' : 'books', src = side === 'books' ? hardcover : tmdb;
+  if (side === 'books') { const r = await books(env, p, q); if (r) return r; }
   if (p === 'state') {
     const [rows, st] = [(await env.DB.prepare('SELECT id, verdict, v, at, ver FROM checks').all()).results, (await env.DB.prepare('SELECT * FROM srcstate').all()).results], by = new Map(rows.map(r => [r.id, r])), about = s => { const x = st.find(y => y.src === s) || {}; return { ok: x.okat || null, err: x.err || null, daily: x.daily || null }; };
     return json({ sources: [{ name: 'Hardcover', side: 'books', key: !!env.HARDCOVER_KEY, ...about('hardcover') }, { name: 'Open Library', side: 'books', key: true, email: !!env.CONTACT_EMAIL, ...about('openlibrary') }, { name: 'TMDB', side: 'movies', key: !!env.TMDB_KEY, ...about('tmdb') }, { name: 'Wikidata', side: 'movies', key: true, ...about('wikidata') }],
@@ -57,6 +91,12 @@ async function loadApp(db) {
   try { const b = JSON.parse(rows.map(r => r.d).join('')); b.ver = cur.ver; appCache = b; bin.clear(); } catch (e) {}
   return appCache;
 }
+/* a question left in the database (appmeta "ask", such as look?q=dune) is answered there once, so a release can be checked with real lookups. Books only, never TMDB. */
+async function answer(env) {
+  const a = await env.DB.prepare("DELETE FROM appmeta WHERE k = 'ask' RETURNING v").first(); if (!a) return; const url = new URL('https://x/' + a.v), p = url.pathname.slice(1); let out;
+  try { if (p === 'cover') { const r = await cover(url); out = r.status + ' ' + r.headers.get('Content-Type') + ' ' + (await r.arrayBuffer()).byteLength; } else { const r = await books(env, p, url.searchParams); out = r ? await r.text() : 'no such question'; } } catch (e) { out = 'error ' + (e && e.message); }
+  await env.DB.prepare("INSERT OR REPLACE INTO appmeta (k, v) VALUES ('answer', ?1)").bind(JSON.stringify({ q: a.v, at: Date.now(), out })).run();
+}
 const bytes = (k, b64) => { if (!bin.has(k)) bin.set(k, Uint8Array.from(atob(b64), c => c.charCodeAt(0))); return bin.get(k); };
 let made = false;
 export default {
@@ -67,6 +107,7 @@ export default {
       if (!(await allowed(env, request))) return json({ error: 'Please enter the password again.', locked: true }, 401);
       try { return await api(request, env, p.slice(5), url); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
     }
+    if (p === '/cover') return cover(url);
     const app = await loadApp(env.DB);
     if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, updater: g ? JSON.parse(g.v) : null }); }
     if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px;background:#f7f0df;color:#1f2a22"><h2>SagaPulse</h2><p>Almost ready. The first version has not been installed yet.</p>', 'text/html; charset=utf-8');
@@ -78,5 +119,5 @@ export default {
     const f = Object.hasOwn(app.files || {}, p) && app.files[p]; if (f) return res(typeof f.text === 'string' ? f.text : bytes(p, f.b64), f.type, { 'Cache-Control': 'public, max-age=86400' });
     return res('Not found', 'text/plain', {}, 404);
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await ready(env); await tick(env); await env.DB.prepare("DELETE FROM cache WHERE src = 'tmdb' AND at < ?1").bind(Date.now() - 150 * 86400000).run(); })()); }
+  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await ready(env); await answer(env); await tick(env); await env.DB.prepare("DELETE FROM cache WHERE src = 'tmdb' AND at < ?1").bind(Date.now() - 150 * 86400000).run(); })()); }
 };
