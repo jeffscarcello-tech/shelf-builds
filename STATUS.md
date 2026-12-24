@@ -1,15 +1,27 @@
 # Status
 
-**Stage 3 is done: sign-in by emailed code or Face ID, separate libraries, sync and backup. Dec 24 2026.** Stage 4 is next, in its own thread.
+**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site once its pull request is merged. Stage 5, the movies side, is next, in its own thread.
 
 ## Installed (Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224f (Books v0.6) | Settings, Version |
-| Test site server | loader s6 | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224g (Books v0.7), after the merge | Settings, Version |
+| Test site server | loader s7 | `/api/health` |
 | Updater `sagapulse-updater` | u3, checks main every 5 minutes | `/api/health` |
 
 No live site.
+
+## Stage 4: what works
+- Import and export (Settings, or the empty Home page): a Goodreads file, or any CSV with a Title column. A preview shows every book, what was found online, what is already here, and turns shelves into tags. Nothing is added until "Bring in". Undo after.
+- What is already in the library wins: an import only fills gaps, and the same file twice changes nothing. Books are matched by book number, then exact title and author, then one search each (up to 200).
+- Series in my library (Series page): offers the series that brought-in books belong to.
+- Save as CSV: every book, opens in Excel, Numbers or Google Sheets, and the app can read it back.
+- Do I own this?: type a title or scan. Answers from the phone, so it works with no signal for books in the library. The phone keeps up to 80 book numbers for each book, so another edition is recognised too.
+- Lend it to someone, It's back, a Lent out list on Home, and library filters I own and Lent out.
+- Yearly goal with "2 behind", a year page (months, top tags, favourites, average rating), and next year's goal from December. A book counts once in a year, a reread too. "Date unknown" counts in no year.
+- Pick my next book: by chance, from the want list or the next in a started series, with limits (tag, only ones I own). Never a later book of a series, or one that is not out.
+- Tested with made-up books: 2,000 at once, odd files, every new screen at phone and computer size, light and dark, up to Largest text, plus every older test. Checked on the test server with real lookups.
+- Not tested: a real Goodreads file, opening the file from Files on a real iPhone, the scan on "Do I own this?" on a real iPhone, saving the CSV from an iPhone.
 
 ## Stage 3: what works
 - Sign in with an emailed 6-digit code, sent by Cloudflare from sagapulse.shotpulse.app. The very first sign-in also needs the site password and becomes the family owner. If an email cannot go out, the code shows on the screen, but only on a phone that has given the site password.
@@ -49,6 +61,7 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
+- Say yes to merging Stage 4, then try it with a real Goodreads file.
 - Try sign-in on the iPhone: emailed code, Face ID, then a second phone or computer.
 
 ## Decided
@@ -59,4 +72,4 @@ No live site.
 - The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
 
 ## Next
-- Stage 4, as in the brief, at medium effort. Next build sp-<date>a, loader s7, updater u4.
+- Stage 5, the movies side, as in the brief, at medium effort. Goal, year page, picks, export and lending already work by side; the import, "Do I own this?" and the number lookups are books only. Next build sp-<date>a (or h on Dec 24), loader s8, updater u4.

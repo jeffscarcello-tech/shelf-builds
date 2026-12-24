@@ -5,6 +5,7 @@
      p:<item id>:<n>      one time it was read or watched, with a date, or '' when the date is not known. n is 1 for the first time.
      s:<side>:<series id> a series I follow or made. "add:<ref>", "del:<ref>", "pos:<ref>", "main:<ref>", "out:<ref>" and "order" are my changes to it.
      t:<side>:<key>       a tag I made, renamed, merged, hid or deleted.
+     g:<side>:<year>      my goal for a year: { n }.
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
 import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK } from './workers/rules.js';
 export const SIDES = {
@@ -16,7 +17,7 @@ const last = by => { const w = norm(String(by || '').split(',')[0]).split(' '); 
 const eq = (a, b) => a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 const wins = (v, t, r, k) => !(k in r.t) || t > r.t[k] || (t === r.t[k] && JSON.stringify(v ?? null) > JSON.stringify(r.v[k] ?? null));
 /* taken out of the library. A change made on another phone after that (a rating, a note, a status) brings it back, so nobody's work is lost */
-const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start'], gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
+const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start', 'lent'], gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
 /* two copies of one record: the newer change wins, field by field. The same answer whichever copy comes first. */
 export function merge(a, b) {
   const r = { id: a.id, v: { ...a.v }, t: { ...a.t }, s: { ...a.s } };
@@ -51,7 +52,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   }
   function view(side, r, plays) {
     const v = r.v, ref = r.id.slice(side.length + 3), o = out.get(side + ':' + ref) || {}; plays.sort((a, b) => (a.date || '0').localeCompare(b.date || '0') || a.at - b.at);
-    return { id: r.id, side, ref, title: v.fixed ? v.title : o.title || v.title, by: v.fixed ? v.by || '' : o.by || v.by || '', year: v.fixed ? v.year : o.year || v.year || null, date: o.date || null, cover: o.cover || null, desc: o.desc || '', link: o.link || null, series: o.series || [], status: v.status || null, rating: v.rating || 0, note: v.note || '', owned: !!v.owned, format: v.format || null, start: v.start || '', added: v.added, tags: tagsOf(side, v), plays, done: plays.length > 0, finished: plays.length ? plays[plays.length - 1].date : '' };
+    return { id: r.id, side, ref, title: v.fixed ? v.title : o.title || v.title, by: v.fixed ? v.by || '' : o.by || v.by || '', year: v.fixed ? v.year : o.year || v.year || null, date: o.date || null, cover: o.cover || null, desc: o.desc || '', link: o.link || null, series: o.series || [], status: v.status || null, rating: v.rating || 0, note: v.note || '', owned: !!v.owned, format: v.format || null, lent: v.lent || '', lentAt: v.lentat || '', start: v.start || '', added: v.added, tags: tagsOf(side, v), plays, done: plays.length > 0, finished: plays.length ? plays[plays.length - 1].date : '' };
   }
   const get = (side, ref) => idx()[side].get(ref) || null, all = side => [...idx()[side].values()];
   /* the same book under another number (typed in by hand, or found through the backup source) */
@@ -104,7 +105,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     list.forEach((e, i) => {
       const it = its[i];
       if (on) { const id = it ? it.id : create(side, e); if (!it) put(id, { via: 'tick' }); if (sid) put(id, { ['in:' + sid]: e.pos ?? '' }); if (!it || !it.done) { addPlay(id, it && it.status === 'now' ? day() : ''); put(id, { status: 'done' }); } }
-      else if (it) { const v = recs.get(it.id).v; if (v.via === 'tick' && !it.rating && !it.note && !it.owned && !it.format && !it.start) remove(it.id, it.plays); else { dropPlays(it.id, it.plays); if (it.status !== 'now') put(it.id, { status: 'want' }); } }
+      else if (it) { const v = recs.get(it.id).v; if (v.via === 'tick' && !it.rating && !it.note && !it.owned && !it.format && !it.start && !it.lent) remove(it.id, it.plays); else { dropPlays(it.id, it.plays); if (it.status !== 'now') put(it.id, { status: 'want' }); } }
     });
   }
   /* ---------- series ---------- */
@@ -140,7 +141,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   /* what to read next in each series I have started. A series whose next one is already being read is left out. */
   const nextUp = side => allSeries(side).filter(s => s.next && !s.partial && s.done > 0 && !(s.next.item && s.next.item.status === 'now')).map(s => ({ s, e: s.next, t: lastTouch(s) })).sort((a, b) => b.t - a.t);
   /* ---------- the library list ---------- */
-  const has = (it, s) => (s === 'done' ? it.done : it.status === s);
+  const has = (it, s) => (s === 'done' ? it.done : s === 'own' ? it.owned : s === 'lent' ? !!it.lent : it.status === s);
   const SORT = { added: (a, b) => b.added - a.added, title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => last(a.by).localeCompare(last(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
   function list(side, { q = '', status = '', tags: want = [], sort = 'added' } = {}) { const w = norm(q).split(' ').filter(Boolean); return all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k)) && (!w.length || (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by)))).sort((a, b) => SORT[sort](a, b) || b.added - a.added); }
   /* ---------- outside data ---------- */
@@ -152,6 +153,56 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   const learnSeries = (side, sid, items) => setOut(side + ':s:' + sid, { items, at: now() });
   function clearOut() { const n = out.size; out.clear(); ver++; saveOut(null); return n; }
   const need = (side, age) => all(side).filter(it => /^(hc|tm)/.test(it.ref) && !(now() - ((out.get(side + ':' + it.ref) || {}).at || 0) < age)).map(it => it.ref);
+  /* barcode numbers, so a scan finds my book with no signal. asked: the source has been asked for all of them */
+  function learnCodes(side, ref, l, asked) { const k = side + ':n:' + ref, o = out.get(k) || { n: [] }; setOut(k, { n: [...new Set([...o.n, ...l])], at: asked ? now() : o.at || 0 }); }
+  let cm = null; function byCode(side, code) { if (!cm || cm.ver !== ver || cm.side !== side) { cm = { ver, side, m: new Map() }; for (const it of all(side)) for (const c of (out.get(side + ':n:' + it.ref) || { n: [] }).n) if (!cm.m.has(c) || it.owned) cm.m.set(c, it); } return cm.m.get(code) || null; }
+  const needCodes = (side, age) => all(side).filter(it => /^hc/.test(it.ref) && !(now() - ((out.get(side + ':n:' + it.ref) || {}).at || 0) < age)).map(it => it.ref);
+  /* ---------- the year: goal and summary. Each book counts once in a year, a reread too. "Date unknown" is read, but in no year ---------- */
+  const goal = (side, y) => ((recs.get('g:' + side + ':' + y) || { v: {} }).v.n) || 0, setGoal = (side, y, n) => put('g:' + side + ':' + y, { n: n || null });
+  const inYear = (side, y) => all(side).map(it => ({ it, dates: it.plays.map(p => p.date).filter(d => d.startsWith(y + '-')) })).filter(x => x.dates.length).map(x => ({ it: x.it, date: x.dates[x.dates.length - 1], n: x.dates.length })).sort((a, b) => a.date.localeCompare(b.date) || a.it.added - b.it.added);
+  function pace(side, y) {
+    const d = day(), n = goal(side, y), read = inYear(side, y).length, u = s => Date.parse(s + 'T00:00:00Z') / 864e5, days = u(y + 1 + '-01-01') - u(y + '-01-01'), gone = Math.max(0, Math.min(days, u(d) - u(y + '-01-01') + 1)), expect = Math.round(n * gone / days);
+    return { goal: n, read, expect, diff: read - expect, over: gone === days && d.slice(0, 4) > String(y) };
+  }
+  function yearOf(side, y) {
+    const l = inYear(side, y), months = Array(12).fill(0), tg = new Map(), by = new Map(), rated = l.filter(x => x.it.rating), more = (m, k) => m.set(k, (m.get(k) || 0) + 1), top = m => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    for (const x of l) { months[+x.date.slice(5, 7) - 1]++; for (const t of x.it.tags) if (!['fiction', 'non-fiction'].includes(t.key)) more(tg, t.name); if (x.it.by) more(by, x.it.by.split(',')[0]); }
+    return { list: l, months, tags: top(tg).slice(0, 5), by: top(by).filter(x => x[1] > 1).slice(0, 3), rating: rated.length ? rated.reduce((s, x) => s + x.it.rating, 0) / rated.length : 0, best: [...rated].sort((a, b) => b.it.rating - a.it.rating || b.date.localeCompare(a.date)).filter(x => x.it.rating >= 4).slice(0, 3).map(x => x.it) };
+  }
+  const years = side => [...new Set(all(side).flatMap(it => it.plays.map(p => +p.date.slice(0, 4)).filter(Boolean)))].sort((a, b) => a - b);
+  /* what I could read next: the next one of each series I have started, and my want list. A later book of a series is left out until I get there, and so is anything not out yet */
+  function picks(side, { from = '', tag: t = '', own = false } = {}) {
+    const d = day(), later = new Set(), seen = new Set(), l = [];
+    for (const s of allSeries(side)) if (!s.partial) for (const e of [...s.main, ...s.coming]) if (e.item && e !== s.next && !e.item.done) later.add(e.item.id);
+    if (from !== 'list') for (const { s, e } of nextUp(side)) { const k = (e.item && e.item.id) || e.id, near = e.item || (s.main.find(x => x.item) || {}).item; if (seen.has(k) || (e.item && e.item.status === 'quit')) continue; seen.add(k); l.push({ ref: e.item ? e.item.ref : e.id, e, s, item: e.item, tags: near ? near.tags : [] }); }
+    if (from !== 'series') for (const it of all(side)) if (it.status === 'want' && !later.has(it.id) && !seen.has(it.id) && !(it.date > d)) l.push({ ref: it.ref, e: it, s: null, item: it, tags: it.tags });
+    return l.filter(x => (!t || x.tags.some(y => y.key === t)) && (!own || (x.item && x.item.owned && !x.item.lent)));
+  }
+  /* series my books belong to that I neither follow nor took away */
+  function foundSeries(side) { const m = new Map(); for (const it of all(side)) for (const s of it.series.slice(0, 1)) { if (srec(side, s.id)) continue; const x = m.get(s.id) || { id: s.id, name: s.name, by: it.by, n: 0, done: 0, item: it }; x.n++; if (it.done) x.done++; m.set(s.id, x); } return [...m.values()].sort((a, b) => b.done - a.done || b.n - a.n || norm(a.name).localeCompare(norm(b.name))); }
+  /* ---------- a list brought in from a file. What I already have wins: only gaps are filled. Bringing the same file in twice changes nothing the second time ---------- */
+  const mineOf = (side, r) => (r.ref && get(side, r.ref)) || (r.isbn && byCode(side, r.isbn)) || idx().names[side].get(nameKey(side, r.title, r.by, r.year)) || (r.real && idx().names[side].get(nameKey(side, r.real.title, r.real.by, r.real.year))) || null;
+  function bring(side, rows, tagFor = () => null) {
+    const found = rows.map(r => mineOf(side, r)), done = new Map(), keys = new Map(), codes = [], n = { added: 0, had: 0, twice: 0 };
+    rows.forEach((r, i) => {
+      const x = r.real || r, had = found[i], k = nameKey(side, x.title, x.by, x.year), dates = r.dates.slice(-r.times); let id = had ? had.id : (r.ref && done.get(r.ref)) || done.get(k);
+      const again = id && keys.has(id); if (!id) { id = create(side, { id: r.ref, title: x.title, by: x.by || r.by, year: x.year || r.year, hand: r.ref ? 0 : 1 }); if (r.added) put(id, { added: r.added }); n.added++; } else if (again) n.twice++; else n.had++;
+      if (r.ref) done.set(r.ref, id); if (k) done.set(k, id); const v = recs.get(id).v, fresh = !had && !again;
+      const was = again ? keys.get(id) : had ? had.plays.map(p => p.date) : []; keys.set(id, was);
+      if (r.times && !was.length) { for (let j = 0; j < r.times; j++) { const d = dates[j - (r.times - dates.length)] || ''; addPlay(id, d); was.push(d); } }
+      else if (had && !again && was.length === 1 && !was[0] && dates.length) { put(had.plays[0].id, { date: dates[dates.length - 1] }); was[0] = dates[dates.length - 1]; }
+      else if (again) for (const d of dates) if (!was.includes(d)) { addPlay(id, d); was.push(d); }   // the same book on two lines, read on two dates
+      const f = {}; if (!v.status || (fresh ? r.status : v.status === 'want' && r.times)) f.status = r.status || v.status || null; if (r.times && (!f.status && !v.status)) f.status = 'done';
+      if (!v.rating && r.rating) f.rating = r.rating; if (!v.note && r.note) f.note = r.note; if (!v.owned && r.owned) f.owned = 1; if (!v.format && r.format && (r.owned || (r.status !== 'want' && r.format !== 'paper'))) f.format = r.format; if (!v.lent && r.lent) { f.lent = r.lent; f.lentat = r.lentAt || null; }
+      for (const s of r.shelves) { const t = tagFor(s); if (t && v['tag:' + t] == null) f['tag:' + t] = 1; } put(id, f); if (r.isbn) codes.push([id.slice(side.length + 3), r.isbn]);
+    });
+    const l = new Map(); for (const [ref, c] of codes) { const k = side + ':n:' + ref, o = l.get(k) || out.get(k) || { n: [], at: 0 }; if (!o.n.includes(c)) l.set(k, { ...o, n: [...o.n, c] }); } if (l.size) { for (const [k, x] of l) out.set(k, x); ver++; saveOut([...l]); } return n;
+  }
+  /* the library as rows for a spreadsheet */
+  function sheetRows(side) {
+    const D = SIDES[side], l = list(side, { sort: 'title' }), num = (it, s) => { const p = recs.get(it.id).v['in:' + s.id]; return p != null && p !== '' ? p : s.pos ?? ''; }, own = allSeries(side), at = new Map(); for (const s of own) for (const e of [...s.main, ...s.extras, ...s.coming]) if (e.item && !at.has(e.item.id)) at.set(e.item.id, [s.name, e.pos ?? '']);
+    return [['Title', D.by, 'Year', 'Status', 'Times ' + D.did, 'Dates ' + D.did, 'Rating', 'Note', 'Tags', 'Series', 'Number', 'I own it', 'Format', 'Lent to', 'Lent on', 'Added', 'ISBN'], ...l.map(it => { const s = at.get(it.id) || (it.series[0] ? [it.series[0].name, num(it, it.series[0])] : ['', '']); return [it.title, it.by, it.year || '', it.status ? D.status[it.status] : '', it.plays.length || '', it.plays.map(p => p.date).filter(Boolean).join('; '), it.rating || '', it.note, it.tags.map(t => t.name).join('; '), ...s, it.owned ? 'Yes' : '', it.format ? { paper: 'Paper', ebook: 'Ebook', audio: 'Audio' }[it.format] : '', it.lent, it.lentAt, today(new Date(it.added)), (out.get(side + ':n:' + it.ref) || { n: [] }).n[0] || '']; })];
+  }
   /* ---------- keeping phones in step. A change travels as [record, field, value, time] ---------- */
   function unsent() { const l = []; for (const r of recs.values()) for (const k in r.t) if (r.t[k] !== r.s[k]) l.push([r.id, k, r.v[k] ?? null, r.t[k]]); return l; }
   const waiting = () => { let n = 0; for (const r of recs.values()) for (const k in r.t) if (r.t[k] !== r.s[k]) { n++; break; } return n; };
@@ -173,12 +224,12 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     const old = openCopy(list); if (everything) { const by = new Map(list.map(r => [r.id, r.v])); for (const s of ['books', 'movies']) for (const it of old.all(s)) if (by.get(it.id).del) by.set(it.id, { ...by.get(it.id), del: 0 }); for (const id of new Set([...recs.keys(), ...by.keys()])) { const v = by.get(id) || {}, f = {}; for (const k of new Set([...Object.keys((recs.get(id) || { v: {} }).v), ...Object.keys(v)])) f[k] = v[k] ?? null; put(id, f); } return; }
     const back = r => put(r.id, r.v), items = new Set();
     for (const s of ['books', 'movies']) { for (const it of old.all(s)) if (!find(s, { ...it, id: it.ref })) items.add(it.id); }
-    for (const r of list) { const k = r.id[0], side = r.id.split(':', 2)[1]; if (k === 'i' && items.has(r.id)) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'p' && items.has(r.v.item) && !r.v.del) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 's' && r.v.on && !(recs.get(r.id) || { v: {} }).v.on) back(r); else if (k === 't' && !r.v.del && !r.v.into && r.v.name && !tagNamed(side, r.v.name) && !(recs.get(r.id) || { v: {} }).v.into) back({ id: r.id, v: { ...r.v, del: 0 } }); }
+    for (const r of list) { const k = r.id[0], side = r.id.split(':', 2)[1]; if (k === 'i' && items.has(r.id)) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'p' && items.has(r.v.item) && !r.v.del) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'g' && r.v.n && !(recs.get(r.id) || { v: {} }).v.n) back(r); else if (k === 's' && r.v.on && !(recs.get(r.id) || { v: {} }).v.on) back(r); else if (k === 't' && !r.v.del && !r.v.into && r.v.name && !tagNamed(side, r.v.name) && !(recs.get(r.id) || { v: {} }).v.into) back({ id: r.id, v: { ...r.v, del: 0 } }); }
   }
   return { unsent, waiting, sent, take, resend, calm, copy, restore, recs, out, put, act, merge: list => { for (const r of list) { recs.set(r.id, recs.has(r.id) ? merge(recs.get(r.id), r) : r); clock = Math.max(clock, ...Object.values(r.t), 0); } ver++; }, touch: () => { ver++; }, get ver() { return ver; },
     get, all, find, add, setStatus, addPlay, remove, tick, list, has, plays, edit: (id, f) => put(id, f),
     tag, tags, tagNamed, newTag, tagItem, renameTag, mergeTag, deleteTag, hideTag, tiles, suggestTags,
-    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, inSeries, nextUp, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
+    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, inSeries, nextUp, learnCodes, byCode, needCodes, goal, setGoal, pace, yearOf, years, picks, foundSeries, mineOf, bring, sheetRows, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
 }
 /* a copy opened on the side, to count what is in it or to pick things out of it */
 export function openCopy(list) { const l = makeLib(); l.merge(list.map(r => ({ id: r.id, v: r.v, t: Object.fromEntries(Object.keys(r.v).map(k => [k, k === 'del' ? 1 : 2])), s: {} }))); return l; }

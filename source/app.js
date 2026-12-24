@@ -21,7 +21,7 @@ function act(msg, fn) { const undo = lib.act(fn); for (const r of peek.keys()) i
 let tt; function toast(m, undo, ms) { const t = $('toast'); t.innerHTML = `<div><span>${esc(m)}</span>${undo ? '<button>Undo</button>' : ''}</div>`; if (undo) t.querySelector('button').onclick = () => { t.innerHTML = ''; undo(); }; clearTimeout(tt); tt = setTimeout(() => { t.innerHTML = ''; }, ms || (undo ? 7000 : 3200)); }
 class Trouble extends Error {}
 async function api(path, opt = {}) {
-  let r; try { r = await fetch('/api/' + path, { cache: 'no-store', headers: acc.key ? { Authorization: 'Bearer ' + acc.key } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
+  let r; try { r = await fetch('/api/' + path, { cache: 'no-store', ...(opt.body ? { method: 'POST', body: opt.body } : {}), headers: acc.key ? { Authorization: 'Bearer ' + acc.key } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
   const d = await r.json().catch(() => ({ error: 'The server sent something odd. Try again.' }));
   if (r.status === 401 && d.locked) { if (acc.refused()) return api(path, opt); if (!opt.quiet) sheet(`<h3 id="sh">Sign in to look things up</h3><p>Your email is all it takes. Your library is then also backed up.</p>${btn('signin', 'Sign in', { c: 'pri' })}`); throw new Trouble('Sign in to look things up. You can still type things in yourself.'); }
   if (!r.ok) throw new Trouble(d.error || 'Something went wrong. Try again.'); return d;
@@ -53,25 +53,28 @@ const lst = l => `<ul class="list">${l.join('')}</ul>`;
 /* ---------- the account: sign-in, whose library is open, sync, copies (account.js) ---------- */
 const acc = makeAccount({ $, esc, mem, plural, toast, sheet, shut, btn, text, lst, form: (...a) => form(...a), empty, open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), fill: () => { fill(); freshen(); }, page: () => page, today, Trouble, get lib() { return lib; } });
 
+/* ---------- import, export, Do I own this, goal, year, pick my next (extras.js) ---------- */
+const ex = makeExtras({ $, esc, plural, nice, toast, sheet, shut, btn, seg, text, lst, go, cover, chips, bar, count, place, empty, form: (...a) => form(...a), open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), api: (...a) => api(...a), keep: (...a) => keep(...a), named, follow: () => freshen(), search: q => { AD().got = null; open('add'); search(q); }, page: () => page, today, Trouble, acc, S, L: () => L(), get side() { return side; }, get lib() { return lib; } });
+
 /* ---------- pages ---------- */
 const PAGES = {
   home() {
-    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side), note = acc.banner(); if (!all.length && !lib.allSeries(side).length) return acc.loading() || note + empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }));
+    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side), note = acc.banner(); if (!all.length && !lib.allSeries(side).length) return acc.loading() || note + empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }) + (side === 'books' ? btn('datap', 'Bring my books from Goodreads') : ''));
     let h = note; if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, esc(it.by)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
     if (next.length) h += `<section class="card"><h2>Next up</h2>${lst(next.slice(0, 12).map(({ s, e }) => `<li class="it">${`<button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(e)}${text(e.title, `${esc(place(s, e))} in ${esc(s.name)}`, bar(s) + `<small>${count(s)}</small>`)}</button>`}<button class="ib" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-label="Start ${esc(e.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button></li>`))}</section>`;
     if (!now.length && !next.length) h += empty('Nothing on the go', `When you start a ${S().one} or tick off part of a series, it shows here.`, btn('tab', `Find a ${S().one}`, { c: 'pri', v: 'add' }));
-    return h + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
+    return h + ex.home() + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
   },
   library() {
     const f = L(), all = lib.all(side); if (!all.length) return acc.loading() || empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
-    return `<input class="field" id="lq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search my ${S().many}" placeholder="Search my ${S().many}" value="${esc(f.q)}" style="margin-top:0"><div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...S().order.map(k => [k, S().status[k]])].map(([k, t]) => `<button data-a="fstat" data-v="${k}" aria-pressed="${f.status === k}">${esc(t)}</button>`).join('')}${f.tags.map(k => `<button data-a="funtag" data-v="${esc(k)}" aria-pressed="true" aria-label="Stop filtering by ${esc((lib.tag(side, k) || {}).name)}">${esc((lib.tag(side, k) || {}).name)} ✕</button>`).join('')}</div>
+    return `<input class="field" id="lq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search my ${S().many}" placeholder="Search my ${S().many}" value="${esc(f.q)}" style="margin-top:0"><div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...S().order.map(k => [k, S().status[k]]), ...[['own', 'I own'], ['lent', 'Lent out']].filter(([k]) => f.status === k || all.some(it => lib.has(it, k)))].map(([k, t]) => `<button data-a="fstat" data-v="${k}" aria-pressed="${f.status === k}">${esc(t)}</button>`).join('')}${f.tags.map(k => `<button data-a="funtag" data-v="${esc(k)}" aria-pressed="true" aria-label="Stop filtering by ${esc((lib.tag(side, k) || {}).name)}">${esc((lib.tag(side, k) || {}).name)} ✕</button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><select class="field" id="ls" aria-label="Sort by">${[['added', 'Newest added'], ['title', 'Title'], ['by', S().by], ['rating', 'My rating'], ['finished', 'Last finished'], ['year', 'Year']].map(([k, t]) => `<option value="${k}"${f.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${btn('go', 'Browse by tag', { v: 'tags' })}</div>
       <div class="row" style="margin-top:10px">${btn('grid', f.grid ? 'Show as a list' : 'Show covers')}${btn('select', f.sel ? 'Done selecting' : 'Select several')}</div><div id="res" style="margin-top:14px"></div>`;
   },
   series() {
-    const l = lib.allSeries(side); if (!l.length) return acc.loading() || empty('No series yet', `Find a series and tick off the ${S().many} you have ${S().did}. It always shows what is next.`, btn('tab', 'Find a series', { c: 'pri', v: 'add' }) + btn('newser', 'Make my own series'));
+    const l = lib.allSeries(side); if (!l.length) return acc.loading() || empty('No series yet', `Find a series and tick off the ${S().many} you have ${S().did}. It always shows what is next.`, btn('tab', 'Find a series', { c: 'pri', v: 'add' }) + ex.foundBtn() + btn('newser', 'Make my own series'));
     const rank = s => (s.state !== 'going' ? 2 : s.done ? 0 : 1); l.sort((a, b) => rank(a) - rank(b) || norm(a.name).localeCompare(norm(b.name)));
-    return `<section class="card">${lst(l.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(s.next || s.main[0] || { title: s.name })}${text(s.name, '', bar(s) + `<small>${[count(s), stateLine(s) || (s.next && s.done ? 'Next: ' + esc(s.next.title) : ''), s.coming.length ? s.coming.length + ' coming' : ''].filter(Boolean).join('. ')}</small>`)}</button></li>`))}</section>${btn('tab', 'Find a series', { c: 'pri', v: 'add' })}${btn('newser', 'Make my own series')}`;
+    return `<section class="card">${lst(l.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(s.next || s.main[0] || { title: s.name })}${text(s.name, '', bar(s) + `<small>${[count(s), stateLine(s) || (s.next && s.done ? 'Next: ' + esc(s.next.title) : ''), s.coming.length ? s.coming.length + ' coming' : ''].filter(Boolean).join('. ')}</small>`)}</button></li>`))}</section>${btn('tab', 'Find a series', { c: 'pri', v: 'add' })}${ex.foundBtn()}${btn('newser', 'Make my own series')}`;
   },
   add() {
     const a = AD(), into = page.into && lib.series(side, page.into);
@@ -98,7 +101,7 @@ const PAGES = {
     h += '</section>'; if (it) {
       h += `<section class="card"><h2>My rating${it.rating ? ': ' + String(it.rating).replace('.5', '½').replace(/^0½/, '½') + (it.rating > 1 ? ' stars' : ' star') : ''}</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => { const f = it.rating >= n ? 1 : it.rating === n - .5 ? .5 : 0; return `<button data-a="star" data-v="${n}" aria-label="${n === 1 ? '1 star' : n + ' stars'}${f === 1 && it.rating === n ? ', chosen. Tap for half' : f === .5 ? ', half chosen. Tap to clear' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="g${n}"><stop offset="${f * 100}%" stop-color="var(--acc)"/><stop offset="${f * 100}%" stop-color="transparent"/></linearGradient></defs><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4-5.7-3.2-5.7 3.2 1.2-6.4L2.800 9.500l6.4-.8z" fill="url(#g${n})" stroke="var(--acc)" stroke-width="1.6" stroke-linejoin="round"/></svg></button>`; }).join('')}</div><p class="sm dim">Tap the same star again for a half.</p><label for="nt" style="margin-top:12px">My note</label><input class="field" id="nt" maxlength="200" autocomplete="off" placeholder="One line, just for you" value="${esc(it.note)}"></section>`;
       h += `<section class="card"><h2>Tags</h2><div class="pk">${it.tags.map(t => `<button data-a="tagshow" data-v="${esc(t.key)}">${esc(t.name)}</button>`).join('')}<button data-a="tagedit" class="nx">${it.tags.length ? 'Change' : 'Add tags'}</button></div></section>`;
-      h += `<section class="card"><button class="sw" role="switch" aria-checked="${it.owned}" data-a="own"><span>I own it</span></button>${side === 'books' ? `<div class="lb" style="margin:8px 0 6px">Format</div>${seg('fmt', [['paper', 'Paper'], ['ebook', 'Ebook'], ['audio', 'Audio']], it.format, 'Format')}` : ''}</section>`;
+      h += `<section class="card"><button class="sw" role="switch" aria-checked="${it.owned}" data-a="own"><span>I own it</span></button>${side === 'books' ? `<div class="lb" style="margin:8px 0 6px">Format</div>${seg('fmt', [['paper', 'Paper'], ['ebook', 'Ebook'], ['audio', 'Audio']], it.format, 'Format')}${ex.lending(it)}` : ''}</section>`;
     }
     if (x.desc) h += `<section class="card"><h2>About this ${S().one}</h2><p class="desc${page.more ? '' : ' cut'}" id="desc">${esc(x.desc)}</p>${x.desc.length > 180 && !page.more ? '<button class="lk" data-a="more">Show more</button>' : ''}</section>`;
     if (!it && x.tags && x.tags.length) h += `<section class="card"><h2>Suggested tags</h2>${chips(x.tags, 12)}</section>`;
@@ -125,17 +128,17 @@ const PAGES = {
     const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
     return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="Beach reads"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
   },
-  ...acc.PAGES,
+  ...acc.PAGES, ...ex.PAGES,
   settings() {
     const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
     return acc.card() + `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
-      <section class="card"><h2>What is in it</h2><p>${plural(lib.all('books').length, 'book')} and ${plural(lib.allSeries('books').length, 'series')}.</p>${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
+      <section class="card"><h2>What is in it</h2><p>${plural(lib.all('books').length, 'book')} and ${plural(lib.allSeries('books').length, 'series')}.</p>${btn('datap', 'Import and export')}${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
       <section class="card"><h2>Book lookups</h2><p id="src" class="dim">Tap to see if the book sources are working.</p>${btn('src', 'Check the sources')}</section>
       <section class="card"><h2>Version</h2><p>${esc(LABEL)} (${BUILD})</p>${btn('check', 'Check for updates')}</section>
       <section class="card sm dim"><p>Book information from <a href="https://hardcover.app" target="_blank" rel="noopener">Hardcover</a> and <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Barcode reader: zxing-wasm (<a href="/zxing-license.txt" target="_blank" rel="noopener">licence</a>).</p><p><a href="/proof?v=${BUILD}">Stage 1 test results</a></p></section>`;
   }
 };
-const TITLE = { ...acc.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TITLE = { ...acc.TITLE, ...ex.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
@@ -162,7 +165,7 @@ function draw() {
   if ($('tf')) $('tf').onsubmit = e => { e.preventDefault(); const n = $('tn').value; if (!tagKey(n)) return; const have = lib.tagNamed(side, n); if (have && !have.hidden) return toast(`You already have ${have.name}`); $('tn').blur(); act(`Made the tag ${n.trim()}`, () => lib.newTag(side, n)); };
   for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; lib.act(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
   if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
-  acc.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+  acc.wire(); ex.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
 /* something arrived in the background: show it, but never while someone is typing */
 let late = false; const refresh = () => { if (/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
@@ -181,8 +184,8 @@ async function search(q) {
 /* remember what was looked at. "was" means the source calls this book by a newer number now */
 function keep(l) { for (const b of l) { peek.set(b.id, b); if (b.was) peek.set(b.was, b); for (const s of b.series || []) if (!named.has(s.id)) named.set(s.id, { name: s.name, by: b.by }); } }
 async function code(c) {
-  const a = AD(); a.err = ''; a.busy = true; if (page.p === 'add') draw();
-  try { const d = await api('code?side=books&c=' + encodeURIComponent(c)); keep([d.book]); a.busy = false; const it = lib.find(side, d.book); if (page.p === 'add') { if (page.into) { a.mine = []; a.got = { books: [d.book], series: [] }; draw(); } else { open('item', { ref: it ? it.ref : d.book.id }); toast(it ? 'You already have this one' : 'Found it. Tap how you want to add it.'); } } }
+  const a = AD(), had = !page.into && lib.byCode(side, isbn13(c)); a.err = ''; if (had && page.p === 'add') { open('item', { ref: had.ref }); return toast('You already have this one'); } a.busy = true; if (page.p === 'add') draw();
+  try { const d = await api('code?side=books&c=' + encodeURIComponent(c)); keep([d.book]); a.busy = false; const it = lib.find(side, d.book); if (it) lib.learnCodes(side, it.ref, [isbn13(c)]); if (page.p === 'add') { if (page.into) { a.mine = []; a.got = { books: [d.book], series: [] }; draw(); } else { open('item', { ref: it ? it.ref : d.book.id }); toast(it ? 'You already have this one' : 'Found it. Tap how you want to add it.'); } } }
   catch (e) { a.busy = false; a.err = e.message; if (page.p === 'add') draw(); }
 }
 const asking = new Set();
@@ -199,7 +202,8 @@ async function fill() {
   try { for (let i = 0; i < 40; i++) {
     const l = lib.need('books', 30 * 864e5).filter(r => r.startsWith('hc') && !missed.has(r)).slice(0, 40); if (!l.length) break;
     const d = await api('books?side=books&ids=' + l.join(','), { quiet: true }); for (const b of d.books) lib.learn('books', b); for (const r of l) if (!d.books.some(b => b.id === r || b.was === r)) missed.add(r); refresh();
-  } } catch (e) { if (!(e instanceof Trouble)) console.error(e); } filling = false;
+  }
+  for (let i = 0; i < 40; i++) { const l = lib.needCodes('books', 90 * 864e5).filter(r => !missed.has('n' + r)).slice(0, 40); if (!l.length) break; const d = await api('isbns?ids=' + l.join(','), { quiet: true }); for (const r of l) { missed.add('n' + r); lib.learnCodes('books', r, d.list[r] || [], true); } } } catch (e) { if (!(e instanceof Trouble)) console.error(e); } filling = false;
 }
 /* series lists that are missing (a new phone) or a week old: one after another, so a big library never asks for everything at once */
 let freshing = false; const tried = new Set();
@@ -228,10 +232,10 @@ const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => 
 
 /* ---------- what every button does ---------- */
 const A = {
-  ...acc.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); },
+  ...acc.A, ...ex.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); },
   tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
   go(v) { open(v, { sid: page.sid }); }, back() { history.state && history.state.root ? A.tab('home') : history.back(); }, item(v) { open('item', { ref: v }); }, ser(v) { open('ser', { sid: v }); }, shut() { shut(); },
-  tagsp() { side = 'books'; open('tagman'); }, more() { page.more = true; draw(); }, retry() { page.err = null; draw(); },
+  datap() { side = 'books'; open('data'); }, tagsp() { side = 'books'; open('tagman'); }, more() { page.more = true; draw(); }, retry() { page.err = null; draw(); },
   /* home */
   finish(v) { const it = one(v); act(`Finished ${it.title}`, () => lib.setStatus(it, 'done')); },
   begin(v, b) { const s = lib.series(side, b.dataset.s), e = s.next; act(`Started ${e.title}`, () => { const i = e.item ? e.item.id : lib.add(side, e); lib.edit(i, { ['in:' + s.id]: e.pos ?? '' }); lib.setStatus(lib.get(side, i.slice(side.length + 3)), 'now'); }); },

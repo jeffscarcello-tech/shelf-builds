@@ -1,6 +1,6 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
-import { TABLES } from './accounts.js';
-import { norm, strongGenres, suggest, tagOf, joinSeries } from './rules.js';
+import { TABLES, sha } from './accounts.js';
+import { norm, strongGenres, suggest, tagOf, joinSeries, isbn10 } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
 const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
@@ -110,6 +110,26 @@ export const hardcover = {
     } catch (e) { const err = e instanceof SourceError ? e : new SourceError('hardcover', 'down', 'Hardcover could not be reached.'); await note(env, 'hardcover', err); throw err; }
     return want.map(i => got.get(i)).filter(Boolean);
   },
+  /* which books are these? list: [{ c: 13-digit number, t: title, a: author }]. Gives back { id, title, by, year } or null for each, in the same order.
+     All at once by number, then by exact title. hard: also a search for each one, so only a few at a time. A book whose author does not fit is never taken. */
+  match: async (env, list, hard) => cached(env, 'hardcover', 'm1:' + (hard ? 'h' : '') + await sha(JSON.stringify(list)), async () => {
+    const F = 'id title canonical_id users_count compilation release_year contributions{contribution author{name}}', last = s => norm(String(s || '').split(',')[0]).split(' ').pop(), short = t => t.split(/[:(]/)[0].trim(), out = list.map(() => null);
+    const who = b => (b.contributions || []).filter(c => c.author && c.author.name), fits = (names, a) => !a || names.some(n => last(n) === last(a)), give = b => ({ id: 'hc' + (b.canonical_id || b.id), title: b.title, year: b.release_year || null, by: [...new Set(who(b).filter(c => !c.contribution || /^author$/i.test(c.contribution)).map(c => c.author.name))].slice(0, 3).join(', ') }), names = b => who(b).map(c => c.author.name);
+    const nums = [...new Set(list.map(x => x.c).filter(Boolean))];
+    if (!hard && nums.length) {
+      const eds = (await hc(env, 'query($a:[String!]!,$b:[String!]!){editions(where:{_or:[{isbn_13:{_in:$a}},{isbn_10:{_in:$b}}]},limit:300){isbn_13 isbn_10 book{' + F + '}}}', { a: nums, b: nums.map(isbn10).filter(Boolean) })).editions.filter(e => e.book && e.book.title).sort((x, y) => (y.book.users_count || 0) - (x.book.users_count || 0));
+      list.forEach((x, i) => { const e = x.c && eds.find(e => (e.isbn_13 === x.c || (e.isbn_10 && e.isbn_10 === isbn10(x.c))) && (fits(names(e.book), x.a) || norm(short(e.book.title)) === norm(short(x.t)))); if (e) out[i] = give(e.book); });
+    }
+    const left = list.map((x, i) => i).filter(i => !out[i]);
+    if (!hard && left.length) {
+      const t = [...new Set(left.flatMap(i => [list[i].t, short(list[i].t)]).flatMap(s => [s, s.replace(/'/g, '\u2019'), s.replace(/\u2019/g, "'")]).filter(Boolean))], b = (await hc(env, 'query($t:[String!]!){books(where:{title:{_in:$t},compilation:{_eq:false}},order_by:{users_count:desc},limit:300){' + F + '}}', { t })).books;
+      for (const i of left) { const x = list[i], h = x.a && (b.find(k => norm(k.title) === norm(x.t) && fits(names(k), x.a)) || b.find(k => norm(k.title) === norm(short(x.t)) && fits(names(k), x.a))); if (h) out[i] = give(h); }
+    }
+    if (hard) for (const i of left) { const x = list[i], d = docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q: short(x.t) + ' ' + x.a })).filter(b => b.title && fits(b.author_names || [], x.a)), h = pickBook(d, x.t) || {}, s = h.rank ? h : pickBook(d, short(x.t)); if (s && s.rank) out[i] = { id: 'hc' + s.id, title: s.title, year: s.release_year || null, by: (s.author_names || [])[0] || x.a }; }
+    return out;
+  }),
+  /* every barcode number a book is sold under, so a scan in a shop works with no signal */
+  isbns: async (env, ids) => cached(env, 'hardcover', 'n1:' + await sha(ids.join()), async () => Object.fromEntries((await hc(env, 'query($ids:[Int!]!){books(where:{id:{_in:$ids}},limit:40){id editions(where:{isbn_13:{_is_null:false}},order_by:{users_count:desc},limit:80){isbn_13}}}', { ids: ids.map(i => +i.replace(/^hc/, '')) })).books.map(b => ['hc' + b.id, [...new Set(b.editions.map(e => e.isbn_13).filter(c => /^97[89]\d{10}$/.test(c)))]]))),
   /* a title, author or series typed in the search box: the books that match, best first, each once */
   look: async (env, q, fresh) => {
     const ids = await cached(env, 'hardcover', 'q1:' + norm(q), async () => docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q })).filter(b => !b.compilation && b.title).map(b => 'hc' + b.id), fresh);
