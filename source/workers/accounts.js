@@ -1,13 +1,14 @@
-/* SagaPulse accounts: emailed sign-in codes, one library for each person, keeping phones in step, and dated copies.
+/* SagaPulse accounts: emailed sign-in codes, Face ID (in passkeys.js), one library for each person, keeping phones in step, and dated copies.
    An account is one email address. It has its own person, plus any children added under it. Every library belongs to one person, and every
    question about a library checks that the person belongs to the account asking. Nobody can look into another account, the owner included. */
 import { ID_OK, FIELD_OK } from './rules.js';
-const CODE_MINUTES = 10, CODE_TRIES = 5, MAX_PHONES = 10, MAX_KIDS = 8, IDLE_DAYS = 180, MAILS_A_DAY = 40;   // 40: the free email allowance (100 a day) is shared with other apps
+import { PASS_TABLES, faceIn, keys } from './passkeys.js';
+const CODE_MINUTES = 10, CODE_TRIES = 5, MAX_PHONES = 10, MAX_KIDS = 8, IDLE_DAYS = 180, MAILS_A_DAY = 40;   // 40: Cloudflare's allowance (200 emails a day, 3,000 a month) is shared with other apps
 const PUT = 1500, PAGE = 4000, HOUR = 3600000, DAY = 86400000, KEEP = 10;
 const EMAIL = /^[^\s@<>"',;:\\]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/;
-const J = (o, status = 200) => ({ o, status }), no = (error, status = 400, more) => J({ error, ...more }, status);
+export const J = (o, status = 200) => ({ o, status }), no = (error, status = 400, more) => J({ error, ...more }, status);
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join('');
-const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sagapulse:' + t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+export const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sagapulse:' + t)))].map(x => x.toString(16).padStart(2, '0')).join('');
 const nameOf = s => String(s == null ? '' : s).normalize('NFKC').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
 const mailOf = s => { const e = String(s || '').trim().toLowerCase(); return EMAIL.test(e) ? e : null; };
 
@@ -21,7 +22,8 @@ export const TABLES = [
   'CREATE TABLE IF NOT EXISTS fields (pid TEXT NOT NULL, id TEXT NOT NULL, f TEXT NOT NULL, v TEXT NOT NULL, t INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (pid, id, f)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS fields_seq ON fields (pid, seq)',
   'CREATE TABLE IF NOT EXISTS copies (pid TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (pid, at))',
-  'CREATE TABLE IF NOT EXISTS copypart (pid TEXT NOT NULL, at INTEGER NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, at, i))'
+  'CREATE TABLE IF NOT EXISTS copypart (pid TEXT NOT NULL, at INTEGER NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, at, i))',
+  ...PASS_TABLES
 ];
 /* counts tries in a window, in one step, so a burst cannot slip past. true when there have been too many */
 export async function over(env, key, max, ms) {
@@ -33,10 +35,10 @@ export async function who(env, request) {
   const r = await env.DB.prepare('SELECT s.th, s.only, s.last, u.id, u.email, u.owner FROM sessions s JOIN users u ON u.id = s.uid WHERE s.th = ?1 AND u.stopped = 0 AND s.last > ?2').bind(th, now - IDLE_DAYS * DAY).first(); if (!r) return null;
   if (now - r.last > HOUR) await env.DB.prepare('UPDATE sessions SET last = ?2 WHERE th = ?1').bind(th, now).run(); return r;
 }
-const mailReady = env => !!(env.RESEND_API_KEY && env.MAIL_FROM);
+/* Cloudflare sends the email (the EMAIL setting on the Worker), so there is no key to keep */
+const mailReady = env => !!(env.EMAIL && env.MAIL_FROM);
 async function send(env, to, code) {
-  const r = await fetch('https://api.resend.com/emails', { method: 'POST', signal: AbortSignal.timeout(15000), headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY.trim(), 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: 'Your SagaPulse code: ' + code, text: 'Your SagaPulse sign-in code is ' + code + '.\n\nIt works for ' + CODE_MINUTES + ' minutes. If you did not ask for it, you can ignore this email. Nobody can sign in without the code.' }) });
-  if (!r.ok) { console.error('mail', r.status); throw new Error('mail'); }
+  try { await env.EMAIL.send({ from: { email: env.MAIL_FROM, name: 'SagaPulse' }, to, subject: 'Your SagaPulse code: ' + code, text: 'Your SagaPulse sign-in code is ' + code + '.\n\nIt works for ' + CODE_MINUTES + ' minutes. If you did not ask for it, you can ignore this email. Nobody can sign in without the code.' }); } catch (e) { console.error('mail', e.code || e.name); throw new Error('mail'); }
 }
 
 /* ---------- signing in ---------- */
@@ -51,7 +53,7 @@ async function start(env, b, ip, boss, sign) {
   await env.DB.prepare('INSERT OR REPLACE INTO logins (email, code, own, exp, tries) VALUES (?1, ?2, ?3, ?4, 0)').bind(email, await sign('code:' + email + ':' + code), !owner && boss ? 1 : 0, Date.now() + CODE_MINUTES * 60000).run();
   if (!mailReady(env)) return J({ ok: true, code });
   if (await over(env, 'mails', MAILS_A_DAY, DAY)) return no('No more sign-in emails can go out today. Try again tomorrow.', 429);
-  try { await send(env, email, code); } catch (e) { return no('The email could not be sent. Try again in a few minutes.', 502); } return J({ ok: true });
+  try { await send(env, email, code); } catch (e) { return boss ? J({ ok: true, code }) : no('The email could not be sent. Try again in a few minutes.', 502); } return J({ ok: true });
 }
 async function verify(env, b, ip, ua, sign) {
   const email = mailOf(b.email), code = String(b.code || '').replace(/\s/g, ''); if (!email || !/^\d{6}$/.test(code)) return no('The code has 6 numbers.'); if (await over(env, 've:' + ip, 40, HOUR)) return no('Too many tries. Wait an hour.', 429);
@@ -59,29 +61,37 @@ async function verify(env, b, ip, ua, sign) {
   const row = await env.DB.prepare('UPDATE logins SET tries = tries + 1 WHERE email = ?1 AND tries < ?2 AND exp > ?3 RETURNING code, tries').bind(email, CODE_TRIES, Date.now()).first(); if (!row) return no('That code has run out. Ask for a new one.', 400, { old: true });
   if (row.code !== await sign('code:' + email + ':' + code)) return no(row.tries >= CODE_TRIES ? 'That code has run out. Ask for a new one.' : 'That code is not right. Check the newest email.', 400, { old: row.tries >= CODE_TRIES });
   const used = await env.DB.prepare('DELETE FROM logins WHERE email = ?1 AND code = ?2 RETURNING own').bind(email, row.code).first(); if (!used) return no('That code was used already. Ask for a new one.', 400, { old: true });
-  const now = Date.now(), id = 'u' + rand(8), key = rand(24);
+  const now = Date.now(), id = 'u' + rand(8);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO users (id, email, created) VALUES (?1, ?2, ?3) ON CONFLICT(email) DO NOTHING').bind(id, email, now),
     env.DB.prepare("INSERT INTO people (id, uid, name, gen, copyat, created) SELECT ?1, id, '', ?2, ?3, ?4 FROM users u WHERE email = ?5 AND NOT EXISTS (SELECT 1 FROM people WHERE uid = u.id AND kid = 0)").bind('p' + rand(8), rand(6), now - 19 * HOUR, now, email),
-    env.DB.prepare('UPDATE users SET owner = 1 WHERE email = ?1 AND ?2 = 1 AND NOT EXISTS (SELECT 1 FROM users WHERE owner = 1)').bind(email, used.own),
-    env.DB.prepare('INSERT INTO sessions (th, uid, device, created, last) SELECT ?1, id, ?2, ?3, ?3 FROM users WHERE email = ?4').bind(await sha('key:' + key), device(ua), now, email),
-    env.DB.prepare('DELETE FROM sessions WHERE uid = (SELECT id FROM users WHERE email = ?1) AND th NOT IN (SELECT th FROM sessions WHERE uid = (SELECT id FROM users WHERE email = ?1) ORDER BY last DESC, created DESC LIMIT ?2)').bind(email, MAX_PHONES)
+    env.DB.prepare('UPDATE users SET owner = 1 WHERE email = ?1 AND ?2 = 1 AND NOT EXISTS (SELECT 1 FROM users WHERE owner = 1)').bind(email, used.own)
   ]);
-  const me = await env.DB.prepare('SELECT s.th, s.only, u.id, u.email, u.owner FROM sessions s JOIN users u ON u.id = s.uid WHERE s.th = ?1').bind(await sha('key:' + key)).first(); return J({ key, me: await about(env, me) });
+  return newPhone(env, (await env.DB.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first()).id, ua);
+}
+/* both ways of signing in end here. Only the newest phones stay signed in */
+async function newPhone(env, uid, ua) {
+  const key = rand(24), th = await sha('key:' + key), now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO sessions (th, uid, device, created, last) VALUES (?1, ?2, ?3, ?4, ?4)').bind(th, uid, device(ua), now),
+    env.DB.prepare('DELETE FROM sessions WHERE uid = ?1 AND th NOT IN (SELECT th FROM sessions WHERE uid = ?1 ORDER BY last DESC, created DESC LIMIT ?2)').bind(uid, MAX_PHONES)
+  ]);
+  const me = await env.DB.prepare('SELECT s.th, s.only, u.id, u.email, u.owner FROM sessions s JOIN users u ON u.id = s.uid WHERE s.th = ?1').bind(th).first(); return J({ key, me: await about(env, me) });
 }
 const device = ua => (/iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac or iPad' : /Windows/.test(ua) ? 'Windows' : 'Other');
 async function about(env, u) {
-  const p = (await env.DB.prepare('SELECT id, name, kid FROM people WHERE uid = ?1 AND (?2 IS NULL OR id = ?2) ORDER BY kid, created').bind(u.id, u.only || null).all()).results, n = await env.DB.prepare('SELECT COUNT(*) AS n FROM sessions WHERE uid = ?1').bind(u.id).first();
-  return { email: u.only ? '' : u.email, owner: !!u.owner && !u.only, only: u.only || null, phones: n.n, people: p.map(x => ({ id: x.id, name: x.name, kid: !!x.kid })) };
+  const p = (await env.DB.prepare('SELECT id, name, kid FROM people WHERE uid = ?1 AND (?2 IS NULL OR id = ?2) ORDER BY kid, created').bind(u.id, u.only || null).all()).results, n = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM sessions WHERE uid = ?1) AS n, (SELECT COUNT(*) FROM passkeys WHERE uid = ?1) AS k').bind(u.id).first();
+  return { email: u.only ? '' : u.email, owner: !!u.owner && !u.only, only: u.only || null, phones: n.n, face: n.k, people: p.map(x => ({ id: x.id, name: x.name, kid: !!x.kid })) };
 }
 
 /* ---------- the account ---------- */
 const mine = (env, u, pid) => env.DB.prepare('SELECT * FROM people WHERE id = ?1 AND uid = ?2 AND (?3 IS NULL OR id = ?3)').bind(String(pid || ''), u.id, u.only || null).first();
 const wipePerson = (env, pid) => ['fields', 'copies', 'copypart'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE pid = ?1`).bind(pid)).concat(env.DB.prepare('DELETE FROM sessions WHERE only = ?1').bind(pid), env.DB.prepare('DELETE FROM people WHERE id = ?1').bind(pid));
-async function account(env, u, op, b, post) {
+async function account(env, u, op, b, post, url, ua) {
   if (op === '' && !post) return J({ me: await about(env, u) }); if (op === 'out' && post) { await env.DB.prepare('DELETE FROM sessions WHERE th = ?1').bind(u.th).run(); return J({ ok: true }); }
   if (u.only) return no('This phone is kept to one library. Sign out, then in again, to change that.', 403);
   const done = async () => J({ me: await about(env, u) });
+  if (op === 'keys' ? !post : post && /^key(start|add|drop)$/.test(op)) return keys(env, u, op, b, url, device(ua));
   if (op === 'family' && !post && u.owner) { const l = (await env.DB.prepare('SELECT email, 0 AS joined, 0 AS stopped FROM invites WHERE email NOT IN (SELECT email FROM users) UNION ALL SELECT email, 1, stopped FROM users WHERE id <> ?1 ORDER BY email').bind(u.id).all()).results; return J({ list: l.map(x => ({ email: x.email, joined: !!x.joined, stopped: !!x.stopped })) }); }
   if (!post) return null;
   if (op === 'name') { const p = await mine(env, u, b.pid), n = nameOf(b.name); if (!p || !n) return no('Type a first name.'); await env.DB.prepare('UPDATE people SET name = ?2 WHERE id = ?1').bind(p.id, n).run(); return done(); }
@@ -91,7 +101,7 @@ async function account(env, u, op, b, post) {
   if (op === 'dropkid') { const p = await mine(env, u, b.pid); if (!p || !p.kid) return no('No such person.', 404); await env.DB.batch(wipePerson(env, p.id)); return done(); }
   if (op === 'close') {
     if (mailOf(b.email) !== u.email) return no('Type your email address to confirm.'); const p = (await env.DB.prepare('SELECT id FROM people WHERE uid = ?1').bind(u.id).all()).results;
-    await env.DB.batch([...p.flatMap(x => wipePerson(env, x.id)), env.DB.prepare('DELETE FROM sessions WHERE uid = ?1').bind(u.id), env.DB.prepare('DELETE FROM logins WHERE email = ?1').bind(u.email), env.DB.prepare('DELETE FROM invites WHERE email = ?1').bind(u.email), env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(u.id)]); return J({ ok: true });
+    await env.DB.batch([...p.flatMap(x => wipePerson(env, x.id)), env.DB.prepare('DELETE FROM sessions WHERE uid = ?1').bind(u.id), env.DB.prepare('DELETE FROM passkeys WHERE uid = ?1').bind(u.id), env.DB.prepare('DELETE FROM logins WHERE email = ?1').bind(u.email), env.DB.prepare('DELETE FROM invites WHERE email = ?1').bind(u.email), env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(u.id)]); return J({ ok: true });
   }
   if (!u.owner) return null; const email = mailOf(b.email);
   if (op === 'invite') { if (!email) return no('That does not look like an email address.'); if (email === u.email) return no('That is your own address.'); await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO invites (email, at) VALUES (?1, ?2)').bind(email, Date.now()), env.DB.prepare('UPDATE users SET stopped = 0 WHERE email = ?1').bind(email)]); return account(env, u, 'family', {}, false); }
@@ -143,7 +153,7 @@ async function copies(env, u, q, b, post) {
 /* the timer: a copy of one changed library a minute, at most once a day each. Old codes and long unused phones are cleared. */
 export async function daily(env) {
   const now = Date.now(), p = await env.DB.prepare('SELECT * FROM people WHERE seq > copyseq AND copyat < ?1 ORDER BY copyat LIMIT 1').bind(now - 20 * HOUR).first(); if (p) await copyNow(env, p, 'auto');
-  await env.DB.batch([env.DB.prepare('DELETE FROM logins WHERE exp < ?1').bind(now), env.DB.prepare('DELETE FROM tries WHERE till < ?1').bind(now), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(now - IDLE_DAYS * DAY)]);
+  await env.DB.batch([env.DB.prepare('DELETE FROM logins WHERE exp < ?1').bind(now), env.DB.prepare('DELETE FROM challenges WHERE exp < ?1').bind(now), env.DB.prepare('DELETE FROM tries WHERE till < ?1').bind(now), env.DB.prepare('DELETE FROM sessions WHERE last < ?1').bind(now - IDLE_DAYS * DAY)]);
 }
 
 /* every question about accounts and libraries. Gives back { o, status }, or null when it is not one of these. "out" is true when nobody is signed in. */
@@ -151,7 +161,7 @@ export async function accounts(env, request, p, url, o) { return /^(auth|me)(\/|
 async function answer(env, request, p, url, { boss, sign }) {
   const post = request.method === 'POST', kind = /^(auth|me)(?:\/(\w+))?$|^(sync|copies)$/.exec(p); if (!kind) return null; let b = {};
   if (post) { const t = await request.text(); if (t.length > 3e6) return no('That is too much at once.', 413); try { b = JSON.parse(t || '{}') || {}; } catch (e) { return no('That could not be read.'); } }
-  if (kind[1] === 'auth') { if (!post) return null; const ip = request.headers.get('CF-Connecting-IP') || 'x'; return kind[2] === 'start' ? start(env, b, ip, boss, sign) : kind[2] === 'verify' ? verify(env, b, ip, request.headers.get('User-Agent') || '', sign) : null; }
+  if (kind[1] === 'auth') { if (!post) return null; const ip = request.headers.get('CF-Connecting-IP') || 'x', ua = request.headers.get('User-Agent') || ''; if (/^pk(start|finish)$/.test(kind[2])) { const f = await faceIn(env, kind[2], b, url, ip); return f.r || newPhone(env, f.uid, ua); } return kind[2] === 'start' ? start(env, b, ip, boss, sign) : kind[2] === 'verify' ? verify(env, b, ip, ua, sign) : null; }
   const u = await who(env, request); if (!u) return no('Please sign in again.', 401, { out: true });
-  if (kind[1] === 'me') return account(env, u, kind[2] || '', b, post); if (kind[3] === 'copies') return copies(env, u, url.searchParams, b, post); return post ? sync(env, u, b) : null;
+  if (kind[1] === 'me') return account(env, u, kind[2] || '', b, post, url, request.headers.get('User-Agent') || ''); if (kind[3] === 'copies') return copies(env, u, url.searchParams, b, post); return post ? sync(env, u, b) : null;
 }
