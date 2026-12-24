@@ -1,6 +1,6 @@
 /* SagaPulse updater Worker: installs builds from GitHub into the site's D1 database.
    GitHub pings /hook on every push (instant); a 5-minute cron is the backup. */
-const UPDATER = 'u1';
+const UPDATER = 'u2';
 const REPO = 'jeffscarcello-tech/shelf-builds';
 const BRANCH = 'main';
 const PART = 50000;
@@ -58,7 +58,7 @@ async function install(db, text, bt) {
    Nothing is installed here. Claude then puts the copied files live through Cloudflare, so the code is never retyped. */
 async function stage(env) {
   const w = await env.TEST_DB.prepare("SELECT v FROM appmeta WHERE k = 'wantsrc'").first(); if (!w || !/^[0-9a-f]{40}$/.test(w.v)) return;
-  for (const f of ['loader', 'rules', 'sources', 'checks', 'updater']) { const t = await getText('source/workers/' + f + '.js', w.v); if (!t) return; await setMeta(env.TEST_DB, 'src:' + f, t); }
+  for (const f of ['loader', 'rules', 'sources', 'checks', 'accounts', 'updater']) { const t = await getText('source/workers/' + f + '.js', w.v); if (!t) return; await setMeta(env.TEST_DB, 'src:' + f, t); }
   await setMeta(env.TEST_DB, 'gotsrc', w.v); await env.TEST_DB.prepare("DELETE FROM appmeta WHERE k = 'wantsrc'").run();
 }
 async function run(env, ref) {

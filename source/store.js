@@ -1,8 +1,9 @@
-/* The phone's own database (IndexedDB): "mine" is everything I keep, "out" is what the outside sources said. Nothing here leaves the phone. */
-const DB = (() => {
-  let p = null;
+/* The phone's own database (IndexedDB), one for each person's library, so two people on one phone never mix. '' is the library from before signing in.
+   "mine" is everything I keep, plus one record "~sync" that says how far this phone has read from the server. "out" is what the outside sources said. */
+function openStore(who) {
+  let p = null; const name = 'sagapulse' + (who ? '-' + who : '');
   const open = () => p || (p = new Promise((ok, no) => {
-    const r = indexedDB.open('sagapulse', 1);
+    const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => { r.result.createObjectStore('mine', { keyPath: 'id' }); r.result.createObjectStore('out', { keyPath: 'k' }); };
     r.onsuccess = () => { r.result.onclose = r.result.onversionchange = () => { try { r.result.close(); } catch (e) {} p = null; }; ok(r.result); }; r.onerror = () => { p = null; no(r.error); };
   }));
@@ -12,6 +13,10 @@ const DB = (() => {
   return {
     all: s => safe(s, 'readonly', o => o.getAll()),
     put: (s, l) => safe(s, 'readwrite', o => { for (const x of l) o.put(x); }),
-    clear: s => safe(s, 'readwrite', o => { o.clear(); })
+    /* mine is joined with what is stored, never written over it: the app may be open twice */
+    join: l => safe('mine', 'readwrite', o => { for (const x of l) { if (x.id[0] === '~') { o.put(x); continue; } const q = o.get(x.id); q.onsuccess = () => o.put(q.result ? merge(q.result, x) : x); } }),
+    clear: s => safe(s, 'readwrite', o => { o.clear(); }),
+    close: async () => { if (p) (await p.catch(() => ({ close() {} }))).close(); p = null; },
+    drop: async () => { if (p) (await p.catch(() => ({ close() {} }))).close(); p = null; return new Promise(ok => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => ok(); }); }
   };
-})();
+}

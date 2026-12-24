@@ -1,4 +1,5 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
+import { TABLES } from './accounts.js';
 import { norm, strongGenres, suggest, tagOf, joinSeries } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
 const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
@@ -8,7 +9,7 @@ const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library
 export async function ready(env) {
   await env.DB.batch(['CREATE TABLE IF NOT EXISTS appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)', 'CREATE TABLE IF NOT EXISTS apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))',
     'CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, src TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS srcstate (src TEXT PRIMARY KEY, okat INTEGER, errat INTEGER, err TEXT, code TEXT, daily TEXT)',
-    'CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, side TEXT NOT NULL, kind TEXT NOT NULL, ver TEXT NOT NULL, verdict TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, till INTEGER NOT NULL)'].map(s => env.DB.prepare(s)));
+    'CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, side TEXT NOT NULL, kind TEXT NOT NULL, ver TEXT NOT NULL, verdict TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, till INTEGER NOT NULL)', ...TABLES].map(s => env.DB.prepare(s)));
 }
 async function note(env, src, err, daily) {
   if (err) await env.DB.prepare('INSERT INTO srcstate (src, errat, err, code) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(src) DO UPDATE SET errat = ?2, err = ?3, code = ?4').bind(src, Date.now(), err.message, err.code).run();

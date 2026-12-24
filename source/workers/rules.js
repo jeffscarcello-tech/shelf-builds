@@ -1,6 +1,9 @@
 /* SagaPulse rules: plain logic only (no network, no database). Series order and counts, titles, and the tag table. */
 export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[\u2019'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
+/* what a saved record and a field may be called: checked by the server on the way in, and by the app when it opens a copy */
+export const ID_OK = /^(i|p:i|s|t):(books|movies):./, FIELD_OK = /^(?!__proto__$)[^\u0000-\u001f]{1,200}$/;
+
 /* today's date in Winnipeg, YYYY-MM-DD */
 export const today = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Winnipeg', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 

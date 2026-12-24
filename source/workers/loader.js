@@ -1,8 +1,9 @@
-/* SagaPulse site Worker: serves the app from D1, keeps the outside keys on the server, and runs the Stage 1 proof checks. */
+/* SagaPulse site Worker: serves the app from D1, keeps the outside keys on the server, signs people in, and runs the Stage 1 proof checks. */
 import { arrange, suggest, today } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
-const LOADER = 's4', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+import { accounts, daily, over, who } from './accounts.js';
+const LOADER = 's5', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -12,15 +13,15 @@ const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')
 async function sign(env, text) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('sagapulse:' + env.ADMIN_PASSWORD), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return hex(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text))); }
 const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; };
 async function allowed(env, request) { const [till, mac] = (request.headers.get('Authorization') || '').replace(/^Bearer /, '').split('.'); return !!(env.ADMIN_PASSWORD && mac && +till > Date.now() && same(mac, await sign(env, till))); }
-async function tooMany(env, ip) {   // 10 wrong tries in 15 minutes, per network
-  const now = Date.now(), r = await env.DB.prepare('INSERT INTO tries (k, n, till) VALUES (?1, 1, ?2) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN till < ?3 THEN 1 ELSE n + 1 END, till = CASE WHEN till < ?3 THEN ?2 ELSE till END RETURNING n').bind('in:' + ip, now + 900000, now).first(); return r.n > 10;
-}
+/* covers are pictures, which cannot send a key, so whoever is signed in also gets a cookie that opens covers and nothing else */
+const coverOk = async (env, request) => { const m = /(?:^|; )sc=(\d+)\.([a-f0-9]{64})/.exec(request.headers.get('Cookie') || ''); return !!(m && +m[1] > Date.now() && same(m[2], await sign(env, 'cover:' + m[1]))); };
+async function withCover(env, request, r) { if (!env.ADMIN_PASSWORD || await coverOk(env, request)) return r; const till = Date.now() + PASS_DAYS * 86400000; r.headers.append('Set-Cookie', `sc=${till}.${await sign(env, 'cover:' + till)}; Path=/cover; Max-Age=${PASS_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`); return r; }
 async function signIn(request, env) {
   if (!env.ADMIN_PASSWORD) return json({ error: 'The password has not been set in Cloudflare yet.' }, 503);
-  const ip = request.headers.get('CF-Connecting-IP') || 'x'; if (await tooMany(env, ip)) return json({ error: 'Too many tries. Wait 15 minutes.' }, 429);
+  const ip = request.headers.get('CF-Connecting-IP') || 'x'; if (await over(env, 'in:' + ip, 10, 900000)) return json({ error: 'Too many tries. Wait 15 minutes.' }, 429);
   const b = await request.json().catch(() => ({})); if (!same(await sign(env, 'pw:' + String(b.pw || '')), await sign(env, 'pw:' + env.ADMIN_PASSWORD))) return json({ error: 'That password is not right.' }, 401);
   await env.DB.prepare('DELETE FROM tries WHERE k = ?1').bind('in:' + ip).run();
-  const till = String(Date.now() + PASS_DAYS * 86400000); return json({ pass: till + '.' + await sign(env, till) });
+  const till = String(Date.now() + PASS_DAYS * 86400000); return withCover(env, request, json({ pass: till + '.' + await sign(env, till) }));
 }
 
 /* ---------- the app's questions (books; movies come in Stage 5) ---------- */
@@ -104,10 +105,13 @@ export default {
     const url = new URL(request.url), p = url.pathname; if (!made) { await ready(env); made = true; }
     if (p === '/api/in' && request.method === 'POST') return signIn(request, env);
     if (p.startsWith('/api/') && p !== '/api/health') {
-      if (!(await allowed(env, request))) return json({ error: 'Please enter the password again.', locked: true }, 401);
-      try { return await api(request, env, p.slice(5), url); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
+      try {
+        const boss = await allowed(env, request), a = await accounts(env, request, p.slice(5), url, { boss, sign: t => sign(env, t) }); if (a) return a.o.key || (p === '/api/sync' && a.status === 200) ? withCover(env, request, json(a.o, a.status)) : json(a.o, a.status);
+        /* a signed-in phone may look things up. The proof page's own questions still need the site password */
+        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'state'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
+        return await withCover(env, request, await api(request, env, q, url)); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
     }
-    if (p === '/cover') return cover(url);
+    if (p === '/cover') return await coverOk(env, request) ? cover(url) : res('Sign in first', 'text/plain', {}, 401);
     const app = await loadApp(env.DB);
     if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, updater: g ? JSON.parse(g.v) : null }); }
     if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px;background:#f7f0df;color:#1f2a22"><h2>SagaPulse</h2><p>Almost ready. The first version has not been installed yet.</p>', 'text/html; charset=utf-8');
@@ -119,5 +123,5 @@ export default {
     const f = Object.hasOwn(app.files || {}, p) && app.files[p]; if (f) return res(typeof f.text === 'string' ? f.text : bytes(p, f.b64), f.type, { 'Cache-Control': 'public, max-age=86400' });
     return res('Not found', 'text/plain', {}, 404);
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await ready(env); await answer(env); await tick(env); await env.DB.prepare("DELETE FROM cache WHERE src = 'tmdb' AND at < ?1").bind(Date.now() - 150 * 86400000).run(); })()); }
+  async scheduled(event, env, ctx) { ctx.waitUntil((async () => { await ready(env); await answer(env); await tick(env); await daily(env); await env.DB.prepare("DELETE FROM cache WHERE src = 'tmdb' AND at < ?1").bind(Date.now() - 150 * 86400000).run(); })()); }
 };
