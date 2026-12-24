@@ -1,0 +1,311 @@
+/* SagaPulse screens. The rules live in lib.js, so every page here works for either side: P.side says which. */
+(() => {
+const BUILD = '__BUILD__', LABEL = '__LABEL__', $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const mem = { get: k => { try { return localStorage.getItem('sagapulse-' + k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('sagapulse-' + k) : localStorage.setItem('sagapulse-' + k, v); } catch (e) {} } };
+const READY = { books: true, movies: false };   // the movies side opens in Stage 5
+const plural = (n, w) => n + ' ' + (n === 1 ? w : /ch$|sh$|x$/.test(w) ? w + 'es' : w === 'series' ? w : w + 's'), calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const nice = d => (/^\d{4}-\d\d-\d\d$/.test(d || '') ? new Date(d + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+let side = mem.get('side') === 'movies' ? 'movies' : 'books', page = { p: 'home' }, pass = mem.get('pass'), chan = null;
+const S = () => SIDES[side], id = ref => 'i:' + side + ':' + ref;
+
+/* ---------- the library, saved on the phone after every change ---------- */
+const bad = () => toast('This phone could not save that. Free up some space, then try again.', null, 9000);
+const lib = makeLib({ save: l => { DB.put('mine', l).catch(bad); if (chan) chan.postMessage(l); }, saveOut: l => (l ? DB.put('out', l.map(([k, x]) => ({ k, x }))) : DB.clear('out')).catch(() => {}) });
+const peek = new Map(), named = new Map();   // things only looked at, not kept: books by number, series names
+const learnt = ref => { const b = peek.get(ref); if (b && !lib.out.has(side + ':' + ref)) lib.learn(side, b.id === ref ? b : { ...b, was: ref }); };   // what the search already told us is kept as soon as the book is
+const info = ref => lib.get(side, ref) || lib.out.get(side + ':' + ref) || peek.get(ref);
+/* do something, save it, show it, and offer Undo */
+function act(msg, fn) { const undo = lib.act(fn); for (const r of peek.keys()) if (lib.get(side, r)) learnt(r); draw(); fill(); if (msg) toast(msg, () => { undo(); draw(); toast('Undone'); }); return undo; }
+
+/* ---------- small helpers ---------- */
+let tt; function toast(m, undo, ms) { const t = $('toast'); t.innerHTML = `<div><span>${esc(m)}</span>${undo ? '<button>Undo</button>' : ''}</div>`; if (undo) t.querySelector('button').onclick = () => { t.innerHTML = ''; undo(); }; clearTimeout(tt); tt = setTimeout(() => { t.innerHTML = ''; }, ms || (undo ? 7000 : 3200)); }
+class Trouble extends Error {}
+async function api(path, opt = {}) {
+  let r; try { r = await fetch('/api/' + path, { cache: 'no-store', headers: pass ? { Authorization: 'Bearer ' + pass } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
+  const d = await r.json().catch(() => ({ error: 'The server sent something odd. Try again.' }));
+  if (r.status === 401 && d.locked) { pass = null; mem.set('pass', null); if (!opt.quiet && await askPass()) return api(path, opt); throw new Trouble('Looking things up needs the password.'); }
+  if (!r.ok) throw new Trouble(d.error || 'Something went wrong. Try again.'); return d;
+}
+/* the password only guards lookups, so strangers cannot use up the daily limit */
+function askPass() {
+  return new Promise(done => {
+    sheet(`<h3 id="sh">Password needed</h3><p class="dim">Looking up books needs the password you chose in Cloudflare (ADMIN_PASSWORD). This phone then remembers it for 30 days.</p><form id="pf"><label for="pw">Password</label><input class="field" id="pw" type="password" autocomplete="current-password" required><p class="err" id="pe" role="alert" hidden style="margin:10px 0 0"></p><button class="btn pri" id="pb">Continue</button></form>`, () => done(false));
+    $('pf').onsubmit = async e => { e.preventDefault(); $('pb').disabled = true; $('pe').hidden = true; try { const r = await fetch('/api/in', { method: 'POST', body: JSON.stringify({ pw: $('pw').value }) }), d = await r.json(); if (!r.ok) throw new Trouble(d.error); pass = d.pass; mem.set('pass', pass); onShut = null; shut(); done(true); } catch (x) { if (!$('pe')) return; $('pe').textContent = x instanceof Trouble ? x.message : 'No signal. Try again in a moment.'; $('pe').hidden = false; $('pb').disabled = false; } };
+  });
+}
+/* pop-ups */
+let back = null, onShut = null;
+function sheet(h, closed) { if (onShut) { const f = onShut; onShut = null; f(); } if ($('sheet').hidden) back = document.activeElement; $('toast').innerHTML = ''; $('sb').innerHTML = h; $('sheet').hidden = false; $('sb').scrollTop = 0; onShut = closed || null; const t = $('sb').querySelector('h3'); if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); } }
+function shut() { Scan.stop(); if ($('sheet').hidden) return; $('sheet').hidden = true; $('sb').innerHTML = ''; const f = onShut; onShut = null; if (back && back.isConnected) back.focus({ preventScroll: true }); if (f) f(); }
+$('sheet').onclick = e => { if (e.target === $('sheet')) shut(); }; document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+
+/* ---------- pieces used on many pages ---------- */
+const INK = { books: ['#1f5c43', '#7a3b1d', '#2f4b7c', '#6b2d4e', '#7a5a12', '#33585c', '#53432f', '#4d3a78'], movies: ['#8f1f18', '#1d3b72', '#5a2a6b', '#14535b', '#6f4312', '#3b3f58', '#7a2347', '#2d5130'] };
+const ink = t => { let n = 0; for (const c of String(t)) n = (n * 31 + c.charCodeAt(0)) >>> 0; return INK[side][n % 8]; };
+const cover = (x, cls = '') => `<span class="cv ${cls}" style="--c:${ink(x.title)}" data-l="${esc((String(x.title).replace(/^(the|a|an) /i, '') || '?')[0].toUpperCase())}" aria-hidden="true"><b>${esc(x.title)}</b><i>${esc(String(x.by || '').split(',')[0])}</i>${x.cover ? `<img src="/cover?u=${encodeURIComponent(x.cover)}" alt="" loading="lazy" decoding="async">` : ''}</span>`;
+document.addEventListener('error', e => { if (e.target.tagName === 'IMG' && e.target.parentNode && e.target.parentNode.classList.contains('cv')) e.target.remove(); }, true);
+const chips = (l, max = 3) => (l.length ? `<span class="chips">${l.slice(0, max).map(t => `<span class="chip">${esc(t.name || t)}</span>`).join('')}${l.length > max ? `<span class="chip">+${l.length - max}</span>` : ''}</span>` : '');
+const btn = (a, label, o = {}) => `<button class="btn ${o.c || ''}" data-a="${a}"${o.v != null ? ` data-v="${esc(o.v)}"` : ''}${o.on != null ? ` aria-pressed="${o.on}"` : ''}${o.off ? ' disabled' : ''}>${esc(label)}</button>`;
+const seg = (a, opts, cur, label) => `<div class="seg" role="group" aria-label="${esc(label)}">${opts.map(([v, t]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
+const go = (ref, inner, x = '') => `<button class="go" data-a="item" data-v="${esc(ref)}">${inner}${x}</button>`;
+const text = (t, small, more = '') => `<span class="l"><b>${esc(t)}</b>${small ? `<small>${small}</small>` : ''}${more}</span>`;
+const empty = (h, p, b = '') => `<div class="card empty"><h2>${esc(h)}</h2><p class="dim">${esc(p)}</p>${b}</div>`;
+const bar = s => `<span class="bar" role="img" aria-label="${s.done} of ${s.total} ${S().did}"><i style="width:${s.total ? s.done / s.total * 100 : 0}%"></i></span>`;
+const count = s => (s.partial ? `${s.done} ${S().did} so far` : `${s.done} of ${s.total} ${S().did}`);
+const stateLine = s => (s.partial || !s.total ? '' : s.state === 'complete' ? 'Complete!' : s.state === 'caught up' ? 'All caught up' : '');
+const numOf = (e, i) => (e.pos != null ? e.pos : side === 'movies' || i != null ? i + 1 : '·');
+const place = (s, e) => { const i = s.main.indexOf(e); return S().one[0].toUpperCase() + S().one.slice(1) + ' ' + numOf(e, i); };
+const lst = l => `<ul class="list">${l.join('')}</ul>`;
+
+/* ---------- pages ---------- */
+const PAGES = {
+  home() {
+    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side); if (!all.length && !lib.allSeries(side).length) return empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }));
+    let h = ''; if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, esc(it.by)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
+    if (next.length) h += `<section class="card"><h2>Next up</h2>${lst(next.slice(0, 12).map(({ s, e }) => `<li class="it">${`<button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(e)}${text(e.title, `${esc(place(s, e))} in ${esc(s.name)}`, bar(s) + `<small>${count(s)}</small>`)}</button>`}<button class="ib" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-label="Start ${esc(e.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button></li>`))}</section>`;
+    if (!now.length && !next.length) h += empty('Nothing on the go', `When you start a ${S().one} or tick off part of a series, it shows here.`, btn('tab', `Find a ${S().one}`, { c: 'pri', v: 'add' }));
+    return h + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
+  },
+  library() {
+    const f = L(), all = lib.all(side); if (!all.length) return empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
+    return `<input class="field" id="lq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search my ${S().many}" placeholder="Search my ${S().many}" value="${esc(f.q)}" style="margin-top:0"><div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...S().order.map(k => [k, S().status[k]])].map(([k, t]) => `<button data-a="fstat" data-v="${k}" aria-pressed="${f.status === k}">${esc(t)}</button>`).join('')}${f.tags.map(k => `<button data-a="funtag" data-v="${esc(k)}" aria-pressed="true" aria-label="Stop filtering by ${esc((lib.tag(side, k) || {}).name)}">${esc((lib.tag(side, k) || {}).name)} ✕</button>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><select class="field" id="ls" aria-label="Sort by">${[['added', 'Newest added'], ['title', 'Title'], ['by', S().by], ['rating', 'My rating'], ['finished', 'Last finished'], ['year', 'Year']].map(([k, t]) => `<option value="${k}"${f.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${btn('go', 'Browse by tag', { v: 'tags' })}</div>
+      <div class="row" style="margin-top:10px">${btn('grid', f.grid ? 'Show as a list' : 'Show covers')}${btn('select', f.sel ? 'Done selecting' : 'Select several')}</div><div id="res" style="margin-top:14px"></div>`;
+  },
+  series() {
+    const l = lib.allSeries(side); if (!l.length) return empty('No series yet', `Find a series and tick off the ${S().many} you have ${S().did}. It always shows what is next.`, btn('tab', 'Find a series', { c: 'pri', v: 'add' }) + btn('newser', 'Make my own series'));
+    const rank = s => (s.state !== 'going' ? 2 : s.done ? 0 : 1); l.sort((a, b) => rank(a) - rank(b) || norm(a.name).localeCompare(norm(b.name)));
+    return `<section class="card">${lst(l.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(s.next || s.main[0] || { title: s.name })}${text(s.name, '', bar(s) + `<small>${[count(s), stateLine(s) || (s.next && s.done ? 'Next: ' + esc(s.next.title) : ''), s.coming.length ? s.coming.length + ' coming' : ''].filter(Boolean).join('. ')}</small>`)}</button></li>`))}</section>${btn('tab', 'Find a series', { c: 'pri', v: 'add' })}${btn('newser', 'Make my own series')}`;
+  },
+  add() {
+    const a = AD(), into = page.into && lib.series(side, page.into);
+    let h = into ? `<div class="card"><h2>Adding to ${esc(into.name)}</h2><p class="dim">Tap + on each ${S().one} that belongs.</p>${btn('back', 'Done')}</div>` : '';
+    h += `<form class="card" id="af"><label for="aq">Title, author or series</label><input class="field" id="aq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="words" placeholder="Dungeon Crawler Carl" value="${esc(a.q)}"><div class="row"><button class="btn pri" id="ab"${a.busy ? ' disabled' : ''}>${a.busy ? 'Looking' : 'Search'}</button>${btn('scan', 'Scan').replace('<button', '<button type="button"')}</div><button type="button" class="lk c" data-a="hand">Type it in myself</button>${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}</form>`;
+    const d = a.got, row = b => { const it = lib.find(side, b), inn = into && [...into.main, ...into.extras, ...into.coming].some(e => e.id === b.id || (it && e.item && e.item.id === it.id)), on = into ? inn : !!it, s = b.series && b.series[0];
+      return `<li><div class="it">${go(it ? it.ref : b.id || b.ref, cover(b) + text(b.title, [esc(b.by), b.year].filter(Boolean).join(', '), it && it.status ? `<small class="nx">${esc(S().status[it.status])}</small>` : it ? '<small class="nx">In your library</small>' : ''))}<button class="chk plus" data-a="${on ? 'item' : 'plus'}" data-v="${esc(it ? it.ref : b.id || b.ref)}" aria-pressed="${on}" aria-label="${on ? esc(b.title) + (into ? ', in this series' : ', in your library') : 'Add ' + esc(b.title)}">${on ? '✓' : '+'}</button></div>${it && s && !into ? `<button class="lk" style="padding:0 16px 8px 68px" data-a="ser" data-v="${esc(s.id)}">Show the whole series: ${esc(s.name)}</button>` : ''}</li>`; };
+    const mine = (a.mine || []).map(k => lib.get(side, k)).filter(Boolean), shown = d ? d.books.filter(b => !mine.some(m => (lib.find(side, b) || {}).id === m.id)) : [];   // mine is fixed at search time, so nothing jumps when I tap +
+    if (mine.length) h += `<section class="card"><h2>In your library</h2>${lst(mine.map(m => row({ ...m, id: m.ref })))}</section>`;
+    if (d && d.trouble) h += `<p class="note" style="margin:0 4px 12px">${esc(d.trouble)} These come from the backup source, which does not know about series.</p>`;
+    if (d && d.series.length && !into) h += `<section class="card"><h2>Series</h2>${lst(d.series.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${text(s.name, [esc(s.by), s.main ? plural(s.main, S().one) : ''].filter(Boolean).join(', '))}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
+    if (shown.length) h += `<section class="card"><h2>${esc(S().name)}</h2>${lst(shown.map(row))}</section>`;
+    if (d && !shown.length && !mine.length && !d.series.length) h += empty('Nothing found', 'Check the spelling, or try fewer words. You can also type it in yourself.');
+    return h;
+  },
+  item() {
+    const ref = page.ref, it = lib.get(side, ref), x = info(ref); if (!x) { fetchBook(ref); return `<div class="card"><p class="dim">${page.err ? esc(page.err) : 'Loading.'}</p></div>`; }
+    const ser = [...lib.inSeries(side, ref).map(s => ({ id: s.id, name: s.name, pos: (([...s.main, ...s.extras, ...s.coming].find(e => e.id === ref || (e.item && e.item.ref === ref))) || {}).pos })), ...(x.series || [])].filter((s, i, a) => a.findIndex(y => y.id === s.id) === i).slice(0, 5);
+    let h = `<section class="card"><div class="hero">${cover(x, 'big')}<div><h2 tabindex="-1">${esc(x.title)}</h2><p class="dim">${[esc(x.by), x.year].filter(Boolean).join('<br>')}</p></div></div>${ser.map(s => `<button class="lk" style="display:block;margin-top:6px" data-a="ser" data-v="${esc(s.id)}">${s.pos != null && s.pos !== '' ? 'Number ' + s.pos + ' in ' : 'Part of '}${esc(s.name)} ›</button>`).join('')}</section>`;
+    h += `<section class="card"><h2>${it && (it.status || it.done) ? 'My status' : 'Add it as'}</h2><div class="st4">${S().order.map(k => btn('stat', S().status[k], { v: k, on: !!it && it.status === k })).join('')}</div>`;
+    if (it && it.done) h += `<p style="margin-top:12px">${esc(S().did[0].toUpperCase() + S().did.slice(1))} ${it.plays.length === 1 ? 'once' : it.plays.length === 2 ? 'twice' : it.plays.length + ' times'}</p>`;
+    if (it && (it.start || it.status === 'now')) h += `<label for="ds">Started</label><input class="field" type="date" id="ds" data-d="start" value="${esc(it.start)}" max="${today()}">`;
+    if (it) h += it.plays.map((p, i) => `<label for="d${i}">Finished${it.plays.length > 1 ? ' (' + (i + 1) + ')' : ''}${p.date ? '' : ', date unknown'}</label><div class="row dr" style="margin-top:6px!important"><input class="field" type="date" id="d${i}" data-d="${esc(p.id)}" value="${esc(p.date)}" max="${today()}">${it.plays.length > 1 ? `<button class="ib" style="flex:0 0 52px;height:52px" data-a="unplay" data-v="${esc(p.id)}" aria-label="Remove this time">✕</button>` : ''}</div>`).join('') + (it.done && it.status !== 'now' ? btn('again', S().again) : '');
+    h += '</section>'; if (it) {
+      h += `<section class="card"><h2>My rating${it.rating ? ': ' + String(it.rating).replace('.5', '½').replace(/^0½/, '½') + (it.rating > 1 ? ' stars' : ' star') : ''}</h2><div class="stars">${[1, 2, 3, 4, 5].map(n => { const f = it.rating >= n ? 1 : it.rating === n - .5 ? .5 : 0; return `<button data-a="star" data-v="${n}" aria-label="${n === 1 ? '1 star' : n + ' stars'}${f === 1 && it.rating === n ? ', chosen. Tap for half' : f === .5 ? ', half chosen. Tap to clear' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="g${n}"><stop offset="${f * 100}%" stop-color="var(--acc)"/><stop offset="${f * 100}%" stop-color="transparent"/></linearGradient></defs><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4-5.7-3.2-5.7 3.2 1.2-6.4L2.800 9.500l6.4-.8z" fill="url(#g${n})" stroke="var(--acc)" stroke-width="1.6" stroke-linejoin="round"/></svg></button>`; }).join('')}</div><p class="sm dim">Tap the same star again for a half.</p><label for="nt" style="margin-top:12px">My note</label><input class="field" id="nt" maxlength="200" autocomplete="off" placeholder="One line, just for you" value="${esc(it.note)}"></section>`;
+      h += `<section class="card"><h2>Tags</h2><div class="pk">${it.tags.map(t => `<button data-a="tagshow" data-v="${esc(t.key)}">${esc(t.name)}</button>`).join('')}<button data-a="tagedit" class="nx">${it.tags.length ? 'Change' : 'Add tags'}</button></div></section>`;
+      h += `<section class="card"><button class="sw" role="switch" aria-checked="${it.owned}" data-a="own"><span>I own it</span></button>${side === 'books' ? `<div class="lb" style="margin:8px 0 6px">Format</div>${seg('fmt', [['paper', 'Paper'], ['ebook', 'Ebook'], ['audio', 'Audio']], it.format, 'Format')}` : ''}</section>`;
+    }
+    if (x.desc) h += `<section class="card"><h2>About this ${S().one}</h2><p class="desc${page.more ? '' : ' cut'}" id="desc">${esc(x.desc)}</p>${x.desc.length > 180 && !page.more ? '<button class="lk" data-a="more">Show more</button>' : ''}</section>`;
+    if (!it && x.tags && x.tags.length) h += `<section class="card"><h2>Suggested tags</h2>${chips(x.tags, 12)}</section>`;
+    h += `<section class="card"><h2>More</h2>${it ? btn('addto', 'Add to one of my series') + btn('fix', 'Fix the title or author') + btn('del', 'Remove from my library', { c: 'bad' }) : ''}${x.link ? `<a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener">See it on ${/openlibrary/.test(x.link) ? 'Open Library' : 'Hardcover'}</a>` : ''}</section>`; return h;
+  },
+  ser() {
+    const s = lib.series(side, page.sid, named.get(page.sid)); if (!s.own && s.at < Date.now() - 7 * 864e5) fetchSeries(page.sid);
+    if (s.partial && !s.main.length) return `<div class="card"><h2>${esc(s.name)}</h2><p class="${page.err ? 'err' : 'dim'}">${esc(page.err || 'Loading the whole series.')}</p>${page.err ? btn('retry', 'Try again', { c: 'pri' }) : ''}</div>`;
+    const row = (e, i, extra) => { const nx = s.next && s.next.id === e.id, st = e.item && e.item.status, small = [e.year || (e.date || '').slice(0, 4), nx ? '<span class="nx">Next up</span>' : '', st === 'now' ? 'Reading now' : st === 'want' && !nx ? 'On my list' : st === 'quit' ? esc(S().status.quit) : ''].filter(Boolean).join('. '); return `<li class="it${nx ? ' nxt' : ''}">${go(e.item ? e.item.ref : e.id, `<span class="no">${numOf(e, extra ? null : i)}</span>` + cover(e) + text(e.title, small))}<button class="chk" data-a="tick" data-v="${esc(e.id)}" aria-pressed="${!!(e.item && e.item.done)}" aria-label="${esc(e.title)}, ${S().did}">✓</button></li>`; };
+    const soon = e => `<li class="it">${go(e.item ? e.item.ref : e.id, `<span class="no">${numOf(e, null)}</span>` + cover(e) + text(e.title, e.date > today() ? 'Coming ' + (/-01-01$/.test(e.date) ? e.date.slice(0, 4) : nice(e.date)) : 'Coming, no date yet'))}</li>`;
+    const rest = s.main.filter(e => !e.item || (!e.item.done && !e.item.status)), left = s.main.filter(e => !(e.item && e.item.done));
+    let h = `<section class="card"><h2 style="font-size:1.375rem;font-weight:900" tabindex="-1">${esc(s.name)}</h2>${s.by ? `<p class="dim">${esc(s.by)}</p>` : ''}<p class="big" style="margin-top:8px">${count(s)}</p>${bar(s)}<p class="dim">${[stateLine(s), s.extrasDone ? plural(s.extrasDone, 'extra') + ' ' + S().did : '', s.coming.length ? s.coming.length + ' coming' : '', s.next && !s.partial ? 'Next: ' + esc(s.next.title) : ''].filter(Boolean).join('. ')}</p>${s.partial ? `<p class="note">${esc(page.err || 'Only your own show here until the full list is loaded.')}</p>` : ''}`;
+    h += (s.on ? '' : btn('keep', 'Add to my series', { c: 'pri' })) + (left.length && !s.partial ? `<div class="row">${btn('all', `I've ${S().did} them all`)}${rest.length ? btn('rest', 'Add the rest to my list') : ''}</div>` : ''); h += '</section>';
+    if (s.main.length) h += `<section class="card">${lst(s.main.map((e, i) => row(e, i)))}</section>`; else if (s.own) h += empty('Nothing in it yet', `Search for the ${S().many} that belong and tap +.`, btn('addin', 'Add ' + S().many, { c: 'pri' }));
+    if (s.coming.length) h += `<section class="card"><h2>Coming, not counted</h2>${lst(s.coming.map(soon))}</section>`; if (s.extras.length) h += `<section class="card"><h2>Extras, not counted</h2>${lst(s.extras.map((e, i) => row(e, i, true)))}</section>`;
+    return h + (s.on ? `<section class="card"><h2>This series</h2>${s.main.some(e => e.item) ? btn('tagser', 'Tag the whole series') : ''}${btn('go', 'Change or reorder it', { v: 'edit' })}${btn('unfollow', s.own ? 'Delete this series' : 'Remove from my series', { c: 'bad' })}</section>` : '');
+  },
+  edit() {
+    const s = lib.series(side, page.sid), r = (e, i, n) => `<li class="it"><button class="go" data-a="entry" data-v="${esc(e.id)}"><span class="no">${numOf(e, n ? i : null)}</span>${text(e.title, 'Tap to change')}</button>${n ? `<button class="mv" data-a="mv" data-v="${esc(e.id)}" data-d="-1" aria-label="Move ${esc(e.title)} up"${i ? '' : ' disabled'}>▲</button><button class="mv" data-a="mv" data-v="${esc(e.id)}" data-d="1" aria-label="Move ${esc(e.title)} down"${i < n - 1 ? '' : ' disabled'}>▼</button>` : ''}</li>`;
+    return `<section class="card"><h2>${esc(s.name)}</h2><p class="dim">Your changes are kept, even when the list is looked up again.</p><div class="row">${btn('addin', 'Add a ' + S().one)}${btn('rename', 'Rename')}</div>${s.changed && !s.own ? btn('reset', 'Undo all my changes') : ''}</section>${[['In order', s.main, 1], ['Coming', s.coming], ['Extras', s.extras]].map(([t, l, n]) => (l.length ? `<section class="card"><h2>${t}</h2>${lst(l.map((e, i) => r(e, i, n && l.length)))}</section>` : '')).join('')}`;
+  },
+  tags() { const l = lib.tiles(side); return (l.length ? `<div class="tt">${l.map(t => `<button data-a="tagshow" data-v="${esc(t.key)}"><b>${esc(t.name)}</b><small class="sm dim">${plural(t.count, S().one)}</small><span class="fan">${t.items.map(i => cover(i)).join('')}</span></button>`).join('')}</div>` : empty('No tags in use yet', `Tags are filled in for you when you add a ${S().one}.`)) + `<div style="margin-top:14px">${btn('go', 'Change my tags', { v: 'tagman' })}</div>`; },
+  tagman() {
+    const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
+    return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="Beach reads"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
+  },
+  settings() {
+    const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
+    return `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
+      <section class="card"><h2>Your library</h2><p>${plural(lib.all('books').length, 'book')} and ${plural(lib.allSeries('books').length, 'series')}, saved on this phone only. Sign-in and backup come next.</p>${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
+      <section class="card"><h2>Book lookups</h2><p id="src" class="dim">Tap to see if the book sources are working.</p>${btn('src', 'Check the sources')}</section>
+      <section class="card"><h2>Version</h2><p>${esc(LABEL)} (${BUILD})</p>${btn('check', 'Check for updates')}</section>
+      <section class="card sm dim"><p>Book information from <a href="https://hardcover.app" target="_blank" rel="noopener">Hardcover</a> and <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Barcode reader: zxing-wasm (<a href="/zxing-license.txt" target="_blank" rel="noopener">licence</a>).</p><p><a href="/proof?v=${BUILD}">Stage 1 test results</a></p></section>`;
+  }
+};
+const TITLE = { item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TABS = ['home', 'library', 'series', 'add'];
+
+/* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
+const libs = {}, adds = {}, L = () => libs[side] || (libs[side] = { q: '', status: '', tags: [], sort: mem.get('sort-' + side) || 'added', grid: mem.get('grid-' + side) !== 'list', n: 60, sel: null }), AD = () => adds[side] || (adds[side] = { q: '', done: '', got: null, err: '', busy: false });
+let eye = null;
+function results() {
+  const f = L(), box = $('res'); if (!box) return; f.tags = f.tags.filter(k => lib.tags(side).some(t => t.key === k)); const l = lib.list(side, f), cut = l.slice(0, f.n); if (eye) eye.disconnect();
+  const mark = it => (it.status === 'now' ? '▶' : it.done ? '✓' : ''), on = it => !!f.sel && f.sel.has(it.id);
+  box.className = f.sel ? 'sel' : ''; box.innerHTML = `<p class="dim sm" style="margin:0 2px 10px" role="status">${f.sel ? plural(f.sel.size, S().one) + ' selected' : plural(l.length, S().one)}</p>` + (!l.length ? empty('Nothing matches', 'Try fewer words, or take off a filter.', btn('fclear', 'Show everything')) : f.grid || f.sel ? `<div class="grid">${cut.map(it => `<button class="tile" data-a="${f.sel ? 'pick' : 'item'}" data-v="${esc(it.ref)}"${f.sel ? ` aria-pressed="${on(it)}"` : ''} aria-label="${esc(it.title)}${it.status ? ', ' + esc(S().status[it.status]) : ''}">${cover(it, 'g')}${f.sel ? '<em>✓</em>' : mark(it) ? `<em>${mark(it)}</em>` : ''}<small>${esc(it.title)}</small></button>`).join('')}</div>` : `<section class="card">${lst(cut.map(it => `<li class="it" style="padding-right:0">${go(it.ref, cover(it) + text(it.title, [esc(it.by), it.status ? esc(S().status[it.status]) : '', it.rating ? it.rating + '★' : ''].filter(Boolean).join('. '), chips(it.tags)))}</li>`))}</section>`) + (l.length > f.n ? '<div id="eye" style="height:1px"></div>' : '');
+  if (f.sel) box.insertAdjacentHTML('beforeend', `<div style="position:sticky;bottom:-76px;background:var(--bg);padding:12px 0"><div class="row">${btn('selall', 'Select all ' + l.length)}${btn('tagsel', 'Tag them', { c: 'pri', off: !f.sel.size })}</div></div>`);
+  if ($('eye')) { eye = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) { f.n += 60; results(); } }, { root: $('main'), rootMargin: '600px' }); eye.observe($('eye')); }
+}
+
+/* ---------- drawing and moving between pages ---------- */
+function look() { const th = mem.get('theme') || 'auto', d = document.documentElement; d.dataset.side = side; d.dataset.theme = th === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : th; d.dataset.text = mem.get('text') || 'n'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(d).getPropertyValue('--bg').trim(); }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
+function draw() {
+  look(); const tab = TABS.includes(page.p), soon = !READY[side] && page.p !== 'settings', f = document.activeElement, key = f && f.dataset && f.dataset.a ? [f.dataset.a, f.dataset.v, f.dataset.d] : null, top = $('main').scrollTop;
+  $('brand').innerHTML = (tab ? '<img src="/icon.svg?v=__BUILD__" alt=""><h1>SagaPulse</h1>' : `<button class="ib" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${esc(TITLE[page.p]())}</h1>`) + (page.p === 'settings' ? '' : '<button class="ib" data-a="go" data-v="settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>');
+  $('sides').hidden = !tab; for (const b of $('sides').children) b.setAttribute('aria-pressed', b.dataset.v === side); for (const b of document.querySelectorAll('.tab')) b.dataset.v === page.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  $('view').innerHTML = soon ? empty('Movies are coming soon', 'This side is not built yet. It will work just like Books: series to tick off, tags, and what to watch next.', btn('side', 'Go to Books', { c: 'pri', v: 'books' })) : PAGES[page.p]();
+  if (!soon && page.p === 'library') { results(); if ($('lq')) { $('lq').oninput = e => { L().q = e.target.value; L().n = 60; results(); }; $('ls').onchange = e => { L().sort = e.target.value; mem.set('sort-' + side, e.target.value); results(); }; } }
+  if ($('af')) $('af').onsubmit = e => { e.preventDefault(); $('aq').blur(); search($('aq').value); }; if ($('aq')) $('aq').oninput = e => { AD().q = e.target.value; };
+  if ($('tf')) $('tf').onsubmit = e => { e.preventDefault(); const n = $('tn').value; if (!tagKey(n)) return; const have = lib.tagNamed(side, n); if (have && !have.hidden) return toast(`You already have ${have.name}`); $('tn').blur(); act(`Made the tag ${n.trim()}`, () => lib.newTag(side, n)); };
+  for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; lib.act(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
+  if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
+  $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+}
+/* something arrived in the background: show it, but never while someone is typing */
+let late = false; const refresh = () => { if (/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
+document.addEventListener('focusout', () => setTimeout(() => { if (late && !/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '')) { late = false; draw(); } }, 150));
+function open(p, o) { note(); page = { ...o, p, tab: TABS.includes(p) ? p : page.tab, side }; history.pushState(page, ''); show(0); }
+const note = () => { page.top = $('main').scrollTop; history.replaceState(page, ''); };
+function show(top) { shut(); draw(); $('main').scrollTop = top; const h = $('view').querySelector('h2[tabindex]'); if (h) h.focus({ preventScroll: true }); }
+addEventListener('popstate', e => { page = e.state && e.state.p ? { ...e.state } : { p: 'home', tab: 'home', side }; side = page.side || side; show(page.top || 0); });
+
+/* ---------- lookups ---------- */
+async function search(q) {
+  const a = AD(), sd = side; q = q.trim(); a.q = q; a.err = ''; if (q.length < 2) { a.err = 'Type at least 2 letters.'; return draw(); }
+  const num = q.replace(/[\s-]/g, ''); if (/^(\d{9}[\dXx]|\d{13})$/.test(num)) return code(num);
+  a.busy = true; a.done = q; a.got = null; a.mine = lib.list(sd, { q, sort: 'title' }).slice(0, 5).map(i => i.ref); draw(); try { a.got = await api('look?side=' + sd + '&q=' + encodeURIComponent(q)); keep(a.got.books); for (const s of a.got.series) named.set(s.id, { name: s.name, by: s.by }); } catch (e) { a.err = e.message; } a.busy = false; if (side === sd && page.p === 'add') draw();
+}
+/* remember what was looked at. "was" means the source calls this book by a newer number now */
+function keep(l) { for (const b of l) { peek.set(b.id, b); if (b.was) peek.set(b.was, b); for (const s of b.series || []) if (!named.has(s.id)) named.set(s.id, { name: s.name, by: b.by }); } }
+async function code(c) {
+  const a = AD(); a.err = ''; a.busy = true; if (page.p === 'add') draw();
+  try { const d = await api('code?side=books&c=' + encodeURIComponent(c)); keep([d.book]); a.busy = false; const it = lib.find(side, d.book); if (page.p === 'add') { if (page.into) { a.mine = []; a.got = { books: [d.book], series: [] }; draw(); } else { open('item', { ref: it ? it.ref : d.book.id }); toast(it ? 'You already have this one' : 'Found it. Tap how you want to add it.'); } } }
+  catch (e) { a.busy = false; a.err = e.message; if (page.p === 'add') draw(); }
+}
+const asking = new Set();
+async function fetchBook(ref) { if (page.err || asking.has(ref)) return; const me = page; asking.add(ref); try { const d = await api('books?side=books&ids=' + encodeURIComponent(ref)); keep(d.books); if (!d.books.length) me.err = 'This book could not be found.'; } catch (e) { me.err = e.message; } asking.delete(ref); if (page === me) draw(); }
+async function fetchSeries(sid, quiet) {
+  if (asking.has(sid) || (page.err && !quiet)) return; const me = page, sd = side; asking.add(sid);
+  try { const d = await api('list?side=' + sd + '&id=' + encodeURIComponent(sid), { quiet }); if (d.items.length) lib.learnSeries(sd, sid, d.items); else if (page === me) me.err = 'The source has no list for this series.'; } catch (e) { if (page === me) me.err = e.message; }
+  asking.delete(sid); if (page === me ? page.sid === sid : TABS.includes(page.p)) refresh();
+}
+/* covers, descriptions and tags for books that do not have them yet: 40 at a time, quietly */
+let filling = false; const missed = new Set();
+async function fill() {
+  if (filling || !pass || !navigator.onLine) return; filling = true;
+  try { for (let i = 0; i < 40; i++) {
+    const l = lib.need('books', 30 * 864e5).filter(r => r.startsWith('hc') && !missed.has(r)).slice(0, 40); if (!l.length) break;
+    const d = await api('books?side=books&ids=' + l.join(','), { quiet: true }); for (const b of d.books) lib.learn('books', b); for (const r of l) if (!d.books.some(b => b.id === r || b.was === r)) missed.add(r); refresh();
+  } } catch (e) { if (!(e instanceof Trouble)) console.error(e); } filling = false;
+}
+function freshen() { if (!pass || !navigator.onLine) return; for (const s of lib.allSeries('books').filter(s => !s.own && s.at < Date.now() - 7 * 864e5).sort((a, b) => a.at - b.at).slice(0, 4)) if (side === 'books') fetchSeries(s.id, true); }
+
+/* ---------- celebrations ---------- */
+function party() { if (calm()) return; const b = document.createElement('div'); b.id = 'party'; b.innerHTML = Array.from({ length: 46 }, (_, i) => { const a = Math.random() * 6.28, r = 90 + Math.random() * 260; return `<i style="background:${['#f0ab3f', '#1f8a5c', '#ff7a66', '#5b8def', '#f4ead2'][i % 5]};--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r + 160)}px;--r:${Math.round(Math.random() * 900 - 450)}deg"></i>`; }).join(''); document.body.append(b); setTimeout(() => b.remove(), 1800); }
+const pop = v => { const b = document.querySelector(`[data-a="tick"][data-v="${CSS.escape(v)}"]`); if (b) b.classList.add('pop'); };
+/* change ticks in a series, then cheer if that finished it */
+function ticks(sid, list, on, msg) {
+  const was = lib.series(side, sid, named.get(sid)), undo = act(null, () => { if (!was.on) lib.follow(side, { id: sid, name: was.name, by: was.by }); lib.tick(side, list, on, sid); }), s = lib.series(side, sid), full = on && was.state === 'going' && s.state !== 'going' && !s.partial;
+  if (list.length === 1 && on) pop(list[0].id); if (full) { party(); msg = s.state === 'complete' ? `You finished ${s.name}!` : `All caught up on ${s.name}`; } if (msg) toast(msg, () => { undo(); draw(); toast('Undone'); });
+}
+
+/* ---------- pop-ups for tags and series ---------- */
+/* one tag picker for one book, several, or a whole series. A tag shows as on when every one of them has it. */
+function tagSheet(ids, title) {
+  const paint = first => { const its = ids.map(i => lib.get(side, i.slice(side.length + 3))).filter(Boolean), l = lib.tags(side).filter(t => !t.hidden), h = `<h3 id="sh">${esc(title)}</h3><div class="pk">${l.map(t => `<button data-t="${esc(t.key)}" aria-pressed="${its.length > 0 && its.every(it => it.tags.some(x => x.key === t.key))}">${esc(t.name)}</button>`).join('')}</div><form id="ntf"><label for="ntn">New tag</label><input class="field" id="ntn" maxlength="30" autocomplete="off"><button class="btn">Make and add it</button></form><button class="btn pri" data-a="shut">Done</button>`; if (first) sheet(h); else { const y = $('sb').scrollTop; $('sb').innerHTML = h; $('sb').scrollTop = y; } $('ntf').onsubmit = e => { e.preventDefault(); const n = $('ntn').value; if (!tagKey(n)) return; act(ids.length > 1 ? `Tagged ${plural(ids.length, S().one)} ${n.trim()}` : null, () => { const k = lib.newTag(side, n); for (const i of ids) lib.tagItem(side, i, k, true); }); paint(); }; };
+  paint(true); $('sb').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; const k = b.dataset.t, on = b.getAttribute('aria-pressed') !== 'true', n = lib.tag(side, k).name; act(ids.length > 1 ? (on ? `Tagged ${plural(ids.length, S().one)} ${n}` : `Took ${n} off ${plural(ids.length, S().one)}`) : null, () => { for (const i of ids) lib.tagItem(side, i, k, on); }); paint(); const x = $('sb').querySelector(`[data-t="${CSS.escape(k)}"]`); if (x) x.focus({ preventScroll: true }); };
+}
+const form = (h, label, value, ok, fn, more = '') => { sheet(`<h3 id="sh">${esc(h)}</h3><form id="ff"><label for="fv">${esc(label)}</label><input class="field" id="fv" maxlength="80" autocomplete="off" value="${esc(value)}"><p class="err" id="fe" role="alert" hidden style="margin:10px 0 0"></p><button class="btn pri">${esc(ok)}</button></form>${more}`); $('sb').onclick = null; $('ff').onsubmit = e => { e.preventDefault(); const v = $('fv').value.trim(); if (!v) return; const err = fn(v); if (err) { $('fe').textContent = err; $('fe').hidden = false; } }; };
+const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => lib.get(side, ref), entry = (v, s = cur()) => [...s.main, ...s.extras, ...s.coming].find(e => e.id === v);
+
+/* ---------- what every button does ---------- */
+const A = {
+  side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); },
+  tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
+  go(v) { open(v, { sid: page.sid }); }, back() { history.state && history.state.root ? A.tab('home') : history.back(); }, item(v) { open('item', { ref: v }); }, ser(v) { open('ser', { sid: v }); }, shut() { shut(); },
+  tagsp() { side = 'books'; open('tagman'); }, more() { page.more = true; draw(); }, retry() { page.err = null; draw(); },
+  /* home */
+  finish(v) { const it = one(v); act(`Finished ${it.title}`, () => lib.setStatus(it, 'done')); },
+  begin(v, b) { const s = lib.series(side, b.dataset.s), e = s.next; act(`Started ${e.title}`, () => { const i = e.item ? e.item.id : lib.add(side, e); lib.edit(i, { ['in:' + s.id]: e.pos ?? '' }); lib.setStatus(lib.get(side, i.slice(side.length + 3)), 'now'); }); },
+  show(v) { Object.assign(L(), { status: v, tags: [], q: '', sel: null }); open('library'); },
+  /* library */
+  fstat(v) { L().status = v; L().n = 60; draw(); }, funtag(v) { L().tags = L().tags.filter(t => t !== v); draw(); }, fclear() { Object.assign(L(), { q: '', status: '', tags: [] }); draw(); }, grid() { L().grid = !L().grid; mem.set('grid-' + side, L().grid ? 'grid' : 'list'); draw(); },
+  tagshow(v) { const f = L(); f.tags = page.p === 'tags' && f.tags.length && !f.tags.includes(v) ? [...f.tags, v] : [v]; if (page.p !== 'tags') Object.assign(f, { q: '', status: '' }); f.n = 60; f.sel = null; open('library'); },
+  select() { L().sel = L().sel ? null : new Set(); draw(); }, pick(v) { const s = L().sel, i = id(v); s.has(i) ? s.delete(i) : s.add(i); const y = $('main').scrollTop; results(); $('main').scrollTop = y; const b = document.querySelector(`[data-a="pick"][data-v="${CSS.escape(v)}"]`); if (b) b.focus({ preventScroll: true }); }, selall() { L().sel = new Set(lib.list(side, L()).map(i => i.id)); results(); }, tagsel() { tagSheet([...L().sel], 'Tag ' + plural(L().sel.size, S().one)); },
+  /* add */
+  plus(v) { const b = peek.get(v) || info(v); if (page.into) { const s = lib.series(side, page.into); act(`Added to ${s.name}`, () => lib.addTo(side, page.into, { ...b, id: v })); } else act(`Added to ${S().status.want}`, () => lib.add(side, b, 'want')); },
+  hand() {
+    sheet(`<h3 id="sh">Type it in</h3><form id="hf"><label for="ht">Title</label><input class="field" id="ht" maxlength="200" autocomplete="off" required value="${esc(/^[\d -]+$/.test(AD().q) ? '' : AD().q)}"><label for="hb">${S().by}</label><input class="field" id="hb" maxlength="120" autocomplete="off"><label for="hy">Year</label><input class="field" id="hy" inputmode="numeric" maxlength="4" autocomplete="off"><button class="btn pri">Add it</button></form>`);
+    $('hf').onsubmit = e => { e.preventDefault(); const t = $('ht').value.trim(), y = +$('hy').value; if (!t) return; const b = { title: t, by: $('hb').value.trim(), year: y > 0 ? y : null, hand: 1 }, have = lib.find(side, b), into = page.into; let i; shut(); act(have ? null : `Added ${t}`, () => { i = lib.add(side, b, into ? null : 'want'); if (into) lib.addTo(side, into, { ...b, id: i.slice(side.length + 3) }); }); if (!into) open('item', { ref: i.slice(side.length + 3) }); if (have) toast('You already have this one'); };
+  },
+  scan() { sheet('<h3 id="sh">Scan a barcode</h3><video id="cam" playsinline muted autoplay></video><p id="camMsg" role="status">Starting the camera.</p>'); Scan.start($('cam'), m => { if ($('camMsg')) $('camMsg').textContent = m; }, c => { shut(); AD().q = c; code(c); }); },
+  /* one book or movie */
+  stat(v) {
+    const it = one(page.ref), n = S().status[v]; if (!it) { const b = info(page.ref); act(`Added to ${n}`, () => { const i = lib.add(side, b, v); if (i !== id(page.ref)) page.ref = i.slice(side.length + 3); }); return; }
+    if (it.status === v) return; if (!it.done || v === 'done') return void act(`Moved to ${n}`, () => lib.setStatus(it, v));
+    sheet(`<h3 id="sh">You have ${S().did} this</h3><p>Should it still count as ${S().did}?</p>${btn('stat2', `Yes, I'm going to ${n === S().status.now ? 'read it again' : 'keep it counted'}`, { c: 'pri', v: 'k' + v })}${btn('stat2', `No, I marked it by mistake`, { v: 'm' + v })}`);
+  },
+  stat2(v) { shut(); act(`Moved to ${S().status[v.slice(1)]}`, () => lib.setStatus(one(page.ref), v.slice(1), { mistake: v[0] === 'm' })); },
+  again() { const it = one(page.ref); act(`${S().again}: ${plural(it.plays.length + 1, 'time')} now`, () => lib.addPlay(it.id, today())); },
+  unplay(v) { act('Removed that time', () => lib.edit(v, { del: 1 })); },
+  star(v) { const it = one(page.ref), n = +v; lib.act(() => lib.edit(it.id, { rating: it.rating === n ? n - .5 : it.rating === n - .5 ? null : n })); draw(); }, own() { const it = one(page.ref); lib.act(() => lib.edit(it.id, { owned: it.owned ? null : 1 })); draw(); }, fmt(v) { const it = one(page.ref); lib.act(() => lib.edit(it.id, { format: it.format === v ? null : v })); draw(); },
+  tagedit() { tagSheet([id(page.ref)], 'Tags'); }, del() { const it = one(page.ref); act(`Removed ${it.title}`, () => lib.remove(it.id)); if (!info(page.ref)) A.back(); },
+  fix() { const it = one(page.ref); sheet(`<h3 id="sh">Fix the title or author</h3><form id="hf"><label for="ht">Title</label><input class="field" id="ht" maxlength="200" required value="${esc(it.title)}"><label for="hb">${S().by}</label><input class="field" id="hb" maxlength="120" value="${esc(it.by)}"><label for="hy">Year</label><input class="field" id="hy" inputmode="numeric" maxlength="4" value="${esc(it.year || '')}"><button class="btn pri">Save</button></form>`); $('hf').onsubmit = e => { e.preventDefault(); const t = $('ht').value.trim(), f = { title: t, by: $('hb').value.trim(), year: +$('hy').value || null, fixed: 1 }; if (!t) return; shut(); act('Saved', () => lib.edit(it.id, f)); }; },
+  addto() { const l = lib.allSeries(side).sort((a, b) => b.own - a.own || a.name.localeCompare(b.name)); sheet(`<h3 id="sh">Add to a series</h3>${l.map(s => btn('addto2', s.name, { v: s.id })).join('')}${btn('newser', 'Make a new series', { c: 'pri' })}`); },
+  addto2(v) { const it = one(page.ref), s = lib.series(side, v); shut(); act(`Added to ${s.name}`, () => lib.addTo(side, v, it)); },
+  /* series */
+  newser() { const it = page.p === 'item' ? one(page.ref) : null; form('Make a series', 'Name', '', 'Make it', v => { let i; shut(); act(null, () => { i = lib.makeSeries(side, v); if (it) lib.addTo(side, i, it); }); open('ser', { sid: i }); }); },
+  keep() { const s = cur(); act(`Added to your series`, () => lib.follow(side, s)); }, addin() { AD().got = null; AD().mine = []; AD().done = AD().q = ''; open('add', { into: page.sid, sid: page.sid }); },
+  tick(v) { const e = entry(v), on = !(e.item && e.item.done); if (!on && e.item.plays.some(p => p.date)) return ticks(page.sid, [e], false, `Took the tick off ${e.title}`); ticks(page.sid, [e], on); },
+  all() { const s = cur(), l = s.main.filter(e => !(e.item && e.item.done)); ticks(page.sid, l, true, `Ticked ${plural(l.length, S().one)}`); },
+  rest() { const s = cur(), l = s.main.filter(e => !e.item || (!e.item.done && !e.item.status)); act(`Added ${plural(l.length, S().one)} to ${S().status.want}`, () => { if (!s.on) lib.follow(side, s); for (const e of l) { const i = e.item ? e.item.id : lib.add(side, e, 'want'); lib.edit(i, { status: 'want', ['in:' + s.id]: e.pos ?? '' }); } }); },
+  unfollow() { const s = cur(); act(s.own ? `Deleted ${s.name}` : `Removed ${s.name}. Your ${S().many} stay.`, () => lib.unfollow(side, s.id)); if (s.own) A.back(); },
+  tagser() { const s = cur(), l = [...s.main, ...s.extras].filter(e => e.item).map(e => e.item.id); tagSheet(l, `Tag ${plural(l.length, S().one)} of this series`); },
+  rename() { const s = cur(); form('Rename this series', 'Name', s.name, 'Save', v => { shut(); act('Renamed', () => lib.rename(side, s.id, v)); }); }, reset() { act('Back to the original list', () => lib.resetSeries(side, page.sid)); },
+  mv(v, b) { const l = cur().main.map(e => e.id), i = l.indexOf(v), j = i + +b.dataset.d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; lib.act(() => lib.setOrder(side, page.sid, l)); draw(); const n = [...document.querySelectorAll('[data-a="mv"]')].find(x => x.dataset.v === v && x.dataset.d === b.dataset.d); if (n && !n.disabled) n.focus({ preventScroll: true }); },
+  entry(v) {
+    const s = cur(), e = entry(v, s), kind = s.extras.includes(e) ? 'extra' : 'main', soon = s.coming.includes(e), idx = s.main.indexOf(e); let k = kind, w = soon ? 'soon' : 'out';
+    sheet(`<h3 id="sh">${esc(e.title)}</h3><form id="ef"><label for="en">Number in the series</label><input class="field" id="en" inputmode="decimal" maxlength="6" autocomplete="off" value="${esc(e.pos ?? '')}">${idx >= 0 ? `<label for="ep">Place in my order (1 to ${s.main.length})</label><input class="field" id="ep" inputmode="numeric" maxlength="4" autocomplete="off" value="${idx + 1}">` : ''}<div class="lb" style="margin-bottom:6px">Counts as</div><div class="seg" role="group" aria-label="Counts as"><button type="button" data-k="main">Main ${S().one}</button><button type="button" data-k="extra">Extra</button></div><div class="lb" style="margin-bottom:6px">Is it out?</div><div class="seg" role="group" aria-label="Is it out"><button type="button" data-w="out">Out now</button><button type="button" data-w="soon">Coming</button></div><button class="btn pri">Save</button></form>${btn('unentry', 'Take it out of this series', { c: 'bad', v })}`);
+    const paint = () => { for (const b of $('sb').querySelectorAll('[data-k]')) b.setAttribute('aria-pressed', b.dataset.k === k); for (const b of $('sb').querySelectorAll('[data-w]')) b.setAttribute('aria-pressed', b.dataset.w === w); }; paint(); $('sb').onclick = x => { const b = x.target.closest('[data-k],[data-w]'); if (!b) return; if (b.dataset.k) k = b.dataset.k; else w = b.dataset.w; paint(); };
+    $('ef').onsubmit = x => { x.preventDefault(); const t = $('en').value.trim().replace(',', '.'), n = t === '' ? null : +t, f = {}, to = $('ep') ? Math.round(+$('ep').value) - 1 : idx; if (n !== null && !(n >= 0)) return toast('The number needs to be like 3 or 2.5'); if (n !== (e.pos ?? null)) f.pos = n; if (k !== kind) f.main = k === 'main' ? 1 : 0; if (w !== (soon ? 'soon' : 'out')) f.out = w === 'out' ? 1 : 0; shut(); act('Saved', () => { lib.change(side, page.sid, v, f); if (idx >= 0 && to !== idx && to >= 0) { const l = s.main.map(y => y.id); l.splice(idx, 1); l.splice(Math.min(to, l.length), 0, v); lib.setOrder(side, page.sid, l); } }); };
+  },
+  unentry(v) { shut(); act('Taken out of this series', () => lib.removeFrom(side, page.sid, v)); },
+  /* tags */
+  tag(v) { const t = lib.tag(side, v); sheet(`<h3 id="sh">${esc(t.name)}</h3>${btn('trename', 'Rename', { v })}${btn('tmerge', 'Merge into another tag', { v })}${btn('thide', t.hidden ? 'Show it again' : 'Hide it', { v })}${btn('tdel', 'Delete it', { c: 'bad', v })}<p class="sm dim" style="margin:12px 0 0">Deleting a tag never deletes a ${S().one}.</p>`); },
+  trename(v) { form('Rename this tag', 'Name', lib.tag(side, v).name, 'Save', n => { let r; const c = lib.tagNamed(side, n); if (c && c.key !== v) return `You already have ${c.name}. Merge them instead.`; shut(); act('Renamed', () => { r = lib.renameTag(side, v, n); }); }); },
+  tmerge(v) { const t = lib.tag(side, v); sheet(`<h3 id="sh">Merge ${esc(t.name)} into</h3><div class="pk">${lib.tags(side).filter(x => x.key !== v).map(x => `<button data-a="tmerge2" data-v="${esc(x.key)}" data-f="${esc(v)}">${esc(x.name)}</button>`).join('')}</div>`); }, tmerge2(v, b) { const f = b.dataset.f, n = lib.tag(side, f).name; shut(); act(`Merged ${n} into ${lib.tag(side, v).name}`, () => lib.mergeTag(side, f, v)); },
+  thide(v) { const t = lib.tag(side, v); shut(); act(t.hidden ? `${t.name} shows again` : `Hid ${t.name}`, () => lib.hideTag(side, v, !t.hidden)); }, tdel(v) { const t = lib.tag(side, v); shut(); act(`Deleted ${t.name}`, () => lib.deleteTag(side, v)); },
+  /* settings */
+  text(v) { mem.set('text', v); draw(); }, theme(v) { mem.set('theme', v); draw(); },
+  wipe() { lib.clearOut(); peek.clear(); missed.clear(); caches.delete('sagapulse-covers').catch(() => {}); toast('Cleared. It comes back when there is signal.'); draw(); fill(); freshen(); },
+  async src() { $('src').textContent = 'Checking.'; try { const d = await api('state'); if ($('src')) $('src').innerHTML = d.sources.filter(s => s.side === 'books').map(s => `<span style="display:block" class="${s.key && !s.err ? '' : 'note'}">${esc(s.name)}: ${esc(!s.key ? 'its key has not been added in Cloudflare' : s.err || 'working' + (s.daily ? ', ' + s.daily : ''))}</span>`).join(''); } catch (e) { if ($('src')) $('src').textContent = e.message; } },
+  async check() { try { const b = await live(); b === BUILD ? toast(`You have the latest version (${BUILD})`) : update(b); } catch (e) { toast(e instanceof TypeError ? 'Checking for updates needs a connection' : 'Could not check right now'); } }, update() { update(newer); }
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const f = A[b.dataset.a]; if (f) f(b.dataset.v, b); });
+
+/* ---------- updates: the server says which version is newest ---------- */
+let newer = null, looked = 0;
+async function live() { const r = await fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('health'); const b = (await r.json()).build; if (!b) throw new Error('health'); return b; }
+async function update(b) { mem.set('updTo', JSON.stringify({ b, at: Date.now(), n: ((JSON.parse(mem.get('updTo') || 'null') || {}).b === b ? 1 : 0) })); try { const r = await navigator.serviceWorker.getRegistration(); if (r) await Promise.race([r.update(), new Promise(k => setTimeout(k, 4000))]); for (const k of await caches.keys()) if (k !== 'sagapulse-covers') await caches.delete(k); } catch (e) {} location.reload(); }
+async function quiet() { if (Date.now() - looked < 8000 || document.hidden) return; looked = Date.now(); try { const b = await live(); if (b !== BUILD) { newer = b; if (mem.get('updSeen') !== b) { mem.set('updSeen', b); $('upd').hidden = false; } } } catch (e) {} }
+{ const t = JSON.parse(mem.get('updTo') || 'null'); if (t) { if (t.b === BUILD) { mem.set('updTo', null); setTimeout(() => toast('Updated to ' + BUILD), 400); } else if (!t.n && Date.now() - t.at < 120000) setTimeout(() => update(t.b), 6000); else mem.set('updTo', null); } }
+
+/* ---------- start ---------- */
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (Scan.live) shut(); } else { quiet(); fill(); refresh(); } });
+addEventListener('online', () => { if (page.err) { page.err = null; refresh(); } quiet(); fill(); freshen(); });
+(async () => {
+  page = { p: 'home', tab: 'home', side, root: true }; history.replaceState(page, ''); look();
+  try { const [m, o] = await Promise.all([DB.all('mine'), DB.all('out')]); lib.merge(m); for (const x of o) lib.out.set(x.k, x.x); lib.touch(); } catch (e) { toast('This browser will not save anything (a private window?). Your changes are lost when you close it.', null, 12000); }
+  draw(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('BroadcastChannel' in window) { chan = new BroadcastChannel('sagapulse'); chan.onmessage = e => { lib.merge(e.data); refresh(); }; }   // the same library open twice
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.addEventListener('controllerchange', quiet)).catch(() => {});
+  fill(); freshen(); setTimeout(quiet, 2500);
+})();
+window.__saga = { lib, api: n => { pass = n; } };
+})();

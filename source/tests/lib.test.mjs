@@ -2,7 +2,7 @@
 import { makeLib, merge, tagKey } from '../lib.js'; import { checker } from './harness.mjs';
 const ok = checker(), D = '2026-12-24', saved = []; let t = 1e12;
 const mk = o => makeLib({ now: () => ++t, day: () => D, save: l => saved.push(...l.map(r => JSON.parse(JSON.stringify(r)))), ...o });
-const S = (n, extra = []) => [...Array.from({ length: n }, (_, i) => ({ id: 'hc' + (i + 1), title: 'Saga ' + 'abcdefghijklmnopqrstuvwxyz'[i], pos: i + 1, date: 200 + (i % 10) + '0-01-01', year: 2000, users: 100 })), ...extra];
+const S = (n, extra = []) => [...Array.from({ length: n }, (_, i) => ({ id: 'hc' + (i + 1), title: 'Saga ' + 'abcdefghijklmnopqrstuvwxyz'[i], pos: i + 1, date: 1990 + i + '-01-01', year: 2000, users: 100 })), ...extra];
 const novella = { id: 'hc25', title: 'Between', pos: 2.5, date: '2003-01-01', users: 50 };
 { // the brief's book example
   const L = mk(); L.learnSeries('books', 'hc9', S(7, [novella])); const s = () => L.series('books', 'hc9', { name: 'Saga' }); L.act(() => L.follow('books', { id: 'hc9', name: 'Saga', by: 'A Writer' }));

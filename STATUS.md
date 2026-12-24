@@ -1,17 +1,25 @@
 # Status
 
-**Stage 1, proof page: done and approved Dec 24 2026.** Books pass. Movie tags pass. Movie series lists are just under the goal, and the owner approved the movie plan below.
+**Stage 2, books app: built and tested on branch `claude/project-thread-984rx1`, Dec 24 2026.** It waits for the owner's yes to merge, which puts it on the test site. Stage 1 (proof page) is done.
 
 ## Installed (seen Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224c (Stage 1 proof v0.3) | bottom of the results page |
-| Test site server | loader s3, commit 70052fb | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224c (Stage 1 proof v0.3) | Settings, Version |
+| Test site page waiting for the yes | sp-20261224d (Books v0.4) | same |
+| Test site server | loader s3, s4 waiting | `/api/health` |
 | Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
 
 No live site.
 
-## Results (goal: 9 in 10)
+## Stage 2: what works
+- Home (reading now, next up), Library (search, filters, sort, covers or list, select several), Series (check-off, "I've read them all", "Add the rest to my list", own series, reorder, fix), Add (search, barcode, by hand), item page, tags, Settings. Undo on every change. Movies side says "coming soon".
+- Works with no signal. Lookups need signal.
+- The library is on one phone only until Stage 3. Safari and the Home Screen app keep separate libraries.
+- Tested with made-up answers: rules, library, server, proof page, every screen at phone sizes and computer size, upright and sideways, light and dark, up to Largest text, and 1,000 books plus 1,000 movies.
+- Not tested on a real iPhone: the camera inside the new Add page, notch and home bar, the date picker, covers offline over days.
+
+## Stage 1 results (goal: 9 in 10)
 | | First run | After fixes, with 8 more series and 12 more titles |
 |---|---|---|
 | Book series fully right | 11 of 12 | 16 of 16 |
@@ -28,7 +36,8 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Nothing for Stage 1. Stage 2 is approved and has its own thread.
+- Yes to merge the Stage 2 pull request.
+- Then try the app on the iPhone.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
@@ -37,4 +46,4 @@ No live site.
 - The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
 
 ## Next
-- Stage 2: books core on one phone. Next build number sp-<date>a, loader s4.
+- Stage 3: email sign-in, separate libraries, sync, backup and restore. Remind the owner to switch to high effort first. Next build sp-<date>a, loader s5.
