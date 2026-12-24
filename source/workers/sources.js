@@ -100,19 +100,20 @@ const GENRES = new Set(['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', '
 const movieOf = m => ({ id: 'tm' + m.id, title: m.title, date: m.release_date || null, year: m.release_date ? +m.release_date.slice(0, 4) : null, cover: m.poster_path ? 'https://image.tmdb.org/t/p/w185' + m.poster_path : null, link: 'https://www.themoviedb.org/movie/' + m.id });
 export const tmdb = {
   findSeries: (env, q, fresh) => cached(env, 'tmdb', 'fs1:' + norm(q), async () => ((await tm(env, '/search/collection', { query: q })).results || []).slice(0, 10).map(c => ({ id: c.id, name: c.name, by: '' })), fresh),
-  series: (env, id, fresh) => cached(env, 'tmdb', 's1:' + id, async () => (((await tm(env, '/collection/' + +id)) || {}).parts || []).map(movieOf), fresh),
+  coll: (env, id, fresh) => cached(env, 'tmdb', 's2:' + id, async () => { const c = (await tm(env, '/collection/' + +id)) || {}; return { name: c.name || '', parts: (c.parts || []).map(movieOf) }; }, fresh),
+  series: async (env, id, fresh) => (await tmdb.coll(env, id, fresh)).parts,
   movie: (env, q, year, fresh) => cached(env, 'tmdb', 'm2:' + norm(q) + '|' + (year || ''), async () => {
     const all = (await tm(env, '/search/movie', { query: q, primary_release_year: year })).results || [], pick = all.find(m => norm(m.title) === norm(q)) || all[0]; if (!pick) return null;
     const m = await tm(env, '/movie/' + pick.id, { append_to_response: 'keywords' });
     return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name).filter(w => !GENRES.has(tagOf(w)))] };
   }, fresh),
-  one: (env, id, fresh) => cached(env, 'tmdb', 'o1:' + id, async () => { const m = await tm(env, '/movie/' + String(id).replace(/^tm/, '')); return m && m.title ? movieOf(m) : null; }, fresh),
-  /* the series list with Wikidata's help. If Wikidata is down, TMDB's own list is used as it is. */
+  one: (env, id, fresh) => cached(env, 'tmdb', 'o2:' + id, async () => { const m = await tm(env, '/movie/' + String(id).replace(/^tm/, '')); return m && m.title ? { ...movieOf(m), mins: m.runtime || null } : null; }, fresh),
+  /* the series list with Wikidata's help. A movie only Wikidata lists goes in when it carries the series name and is full length (or not out yet); spin-offs and short specials are only offered. If Wikidata is down, TMDB's own list is used as it is. */
   full: async (env, id, fresh) => {
-    const items = await tmdb.series(env, id, fresh); let j = { add: [], drop: [], from: null };
+    const { name, parts: items } = await tmdb.coll(env, id, fresh), want = norm(name.replace(/ collection$/i, '')); let j = { add: [], drop: [], from: null };
     if (items.length > 1) try { j = joinSeries(items, await wikidata.around(env, id, items.map(m => m.id), fresh)); } catch (e) { if (!(e instanceof SourceError)) throw e; j.trouble = e.message; }
-    const added = []; for (const i of j.add) { const m = await tmdb.one(env, i, fresh); if (m) added.push(m); }
-    return { items: [...items.filter(m => !j.drop.includes(m.id)), ...added], alone: items, added: added.map(m => m.id), dropped: items.filter(m => j.drop.includes(m.id)), from: j.from, trouble: j.trouble };
+    const added = [], offer = []; for (const i of j.add) { const m = await tmdb.one(env, i, fresh); if (m) ((want && (' ' + norm(m.title) + ' ').includes(' ' + want + ' ') && (m.mins >= 60 || !m.mins)) ? added : offer).push(m); }
+    return { items: [...items.filter(m => !j.drop.includes(m.id)), ...added], alone: items, offer, added: added.map(m => m.id), dropped: items.filter(m => j.drop.includes(m.id)), from: j.from, trouble: j.trouble };
   },
   /* movies named after the series that its list leaves out. Only ever offered, never added by themselves. */
   near: (env, name, parts, fresh) => cached(env, 'tmdb', 'n1:' + norm(name), async () => {

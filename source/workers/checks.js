@@ -116,7 +116,7 @@ export async function run(env, c, fresh) {
     if (!found) { verdict = 'fail'; out = { score: { right: 0, total: c.main.length, moved: [], missing: c.main.map(nice), surplus: 0, notFound: true }, got: null }; }
     else {
       const full = c.side === 'movies' ? await tmdb.full(env, found.id, fresh) : null, got = arrange(c.side, full ? full.items : await src.series(env, found.id, fresh), today()), m = markSeries(c, got); verdict = m.verdict;
-      if (c.side === 'movies') { got.maybe = await tmdb.near(env, c.name, [...got.main, ...got.coming], fresh); const lost = c.main.filter(w => m.score.missing.includes(nice(w))); m.score.offered = lost.filter(w => got.maybe.some(x => fits(w, x))).map(nice); m.score.maybe = got.maybe.length;
+      if (c.side === 'movies') { const near = await tmdb.near(env, c.name, [...got.main, ...got.coming], fresh); got.maybe = [...full.offer, ...near.filter(m => !full.offer.some(o => o.id === m.id))]; const lost = c.main.filter(w => m.score.missing.includes(nice(w))); m.score.offered = lost.filter(w => got.maybe.some(x => fits(w, x))).map(nice); m.score.maybe = got.maybe.length;
         const first = markSeries(c, arrange('movies', full.alone, today())); m.score.alone = { right: first.score.right, total: first.score.total, surplus: first.score.surplus, verdict: first.verdict }; m.score.second = full.trouble ? 'down' : full.from ? 'used' : 'no list'; m.score.added = full.added.length; m.score.dropped = full.dropped.length; got.dropped = full.dropped; }
       out = { score: m.score, foundAs: found.name, sid: found.id, got }; }
   } else if (c.kind === 'tags') {
