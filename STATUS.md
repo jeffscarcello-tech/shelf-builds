@@ -1,11 +1,11 @@
 # Status
 
-**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site once its pull request is merged. Stage 5, the movies side, is next, in its own thread.
+**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site since 23:35 UTC. Stage 5, the movies side, is next, in its own thread.
 
 ## Installed (Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224g (Books v0.7), after the merge | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224g (Books v0.7) | Settings, Version |
 | Test site server | loader s7 | `/api/health` |
 | Updater `sagapulse-updater` | u3, checks main every 5 minutes | `/api/health` |
 
@@ -61,7 +61,7 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Say yes to merging Stage 4, then try it with a real Goodreads file.
+- Try Stage 4 on the iPhone with a real Goodreads file.
 - Try sign-in on the iPhone: emailed code, Face ID, then a second phone or computer.
 
 ## Decided
