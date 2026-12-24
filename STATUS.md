@@ -1,21 +1,39 @@
 # Status
 
-**Stage 1, proof page: built and tested with made-up lookups. Real lookups wait for the keys.**
+**Stage 1, proof page: done and approved Dec 24 2026.** Books pass. Movie tags pass. Movie series lists miss the mark; the owner approved the movie plan below.
 
-- Test site: Worker `sagapulsetest`, database `sagapulsetest`. Updater: `sagapulse-updater` (installs `test/` from main, checks every 5 minutes). No live site.
-- Build sp-20261224a (Stage 1 proof v0.1), loader s1, updater u1.
+## Installed (seen Dec 24 2026)
+| What | Version | How to check |
+|---|---|---|
+| Test site page, Worker `sagapulsetest` | sp-20261224b (Stage 1 proof v0.2) | bottom of the results page |
+| Test site server | loader s2, commit f31aebf | `/api/health` |
+| Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
+
+No live site.
+
+## Results (goal: 9 in 10)
+| | First run | After fixes, with 8 more series and 12 more titles |
+|---|---|---|
+| Book series fully right | 11 of 12 | 16 of 16 |
+| Book tags right | 45 of 47 | 64 of 67 |
+| Movie series fully right | 7 of 10 | 11 of 14 |
+| Movie tags right | 49 of 51 | 69 of 70 |
+| Different copies, one book | 3 of 3 | 3 of 3 |
+
+- Of the 8 added series, 7 were right the first time. The Wheel of Time lacked book 4 until a fix.
+- Movie series that fail: The Hunger Games (2 newest missing), Home Alone (2 newest missing), James Bond (1 extra film).
+- Movie plan (approved, for Stage 5): keep TMDB, offer same-name movies it leaves out ("Might belong too", finds all 4 missing ones), and let people add or remove movies, with those changes kept forever.
+- The reference lists: newest entries of Reacher, Murderbot, Dungeon Crawler Carl, The Expanse, Dog Man and Wimpy Kid were checked online on Dec 24 2026, and the Shrek 5 date. The other lists were written from general knowledge.
+- Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Add four secrets to the test Worker: `HARDCOVER_KEY`, `TMDB_KEY`, `ADMIN_PASSWORD`, `CONTACT_EMAIL`.
-- Yes to merge to main, which puts the page on the test site.
-
-## Next
-- Read the real scores, report what was right, wrong or missing, then stop for the owner's OK. Pass mark: 9 in 10 series fully right, 9 in 10 suggested tags right.
+- Nothing. Stage 2 is approved and gets its own thread.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
-- An undated book numbered after the last dated one shows as Coming (for example a book announced with no date).
+- An undated book numbered after the last dated one shows as Coming.
 - The GitHub webhook is skipped for now. The 5-minute check is enough.
+- The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
 
-## Not tested
-- A real iPhone, real camera, or real answers from the sources.
+## Next
+- Stage 2: books core on one phone. Next build number sp-<date>a, loader s3.

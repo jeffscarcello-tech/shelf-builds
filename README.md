@@ -3,6 +3,7 @@
 Private, phone-first web app for tracking book and movie series: which ones are done, and what is next. Stage 1 (the proof page) checks whether the outside sources are good enough.
 
 ## Recent changes
+- Dec 24 2026, sp-20261224b (v0.2), loader s2: better choice of series and book, holes in series numbers filled, holiday in a title counts as a tag, a movie's genres beat loose keywords, "Might belong too" for movies, 8 more series and 12 more titles.
 - Dec 24 2026, sp-20261224a (Stage 1 proof v0.1), loader s1, updater u1: proof page with 12 book series, 10 movie series, 30 tag tests, 3 same-book tests, a series search and a barcode scan.
 
 ## How it works
@@ -18,5 +19,7 @@ Private, phone-first web app for tracking book and movie series: which ones are 
 
 ## Tests
 `export NODE_PATH=$(npm root -g)`, then `node source/tests/rules.test.mjs`, `node source/tests/server.test.mjs`, and after a build `node source/tests/browser.test.mjs`. All use made-up answers.
+
+`source/workers/site.mjs` is a separate, not yet installed public page about the app.
 
 Barcode reader: [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9, MIT licence (`source/vendor`).

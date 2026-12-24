@@ -48,10 +48,10 @@ export const TAGS = { books: [...BOTH, 'Fiction', 'Non-fiction', 'Biography', 'S
 const MAP = {};
 const add = (tag, words) => words.split(',').forEach(w => { MAP[norm(w)] = tag; });
 add('Mystery', 'mystery,mysteries,detective,mystery fiction,detective and mystery stories,whodunit'); add('Thriller', 'thriller,thrillers,suspense,psychological thriller');
-add('Fantasy', 'fantasy,epic fantasy,high fantasy,fantasy fiction,urban fantasy'); add('Sci-Fi', 'science fiction,sci-fi,scifi,sci fi,space opera');
+add('Fantasy', 'fantasy,epic fantasy,high fantasy,fantasy fiction,urban fantasy'); add('Sci-Fi', 'science fiction,sci-fi,scifi,sci fi,space opera,dystopian,dystopia');
 add('Romance', 'romance,romance fiction,love stories,romantic comedy'); add('Horror', 'horror,horror fiction,horror tales');
 add('Historical', 'historical,historical fiction,history'); add('Adventure', 'adventure,adventure fiction,adventure stories,action and adventure');
-add('Family', 'family'); add('Kids', 'childrens,children,childrens fiction,childrens books,picture books,picture book,middle grade,juvenile fiction,juvenile,kids');
+add('Family', 'family'); add('Kids', 'childrens,children,childrens fiction,childrens books,childrens literature,childrens stories,picture books,picture book,middle grade,juvenile fiction,juvenile,kids');
 add('Teen', 'young adult,young adult fiction,teen,ya,teen movie'); add('Sports', 'sports,sport,sports film,american football,baseball,basketball,ice hockey,boxing,soccer');
 add('True Story', 'based on true story,based on a true story,true story'); add('War', 'war,world war ii,military fiction,war stories'); add('Western', 'western,westerns');
 add('Crime', 'crime,crime fiction,true crime'); add('Christmas', 'christmas,christmas stories,christmas film,holiday christmas'); add('Halloween', 'halloween');
@@ -59,10 +59,12 @@ add('Fiction', 'fiction'); add('Non-fiction', 'nonfiction,non-fiction,non fictio
 add('Self-help', 'self help,self-help,personal development,self improvement'); add('Cooking', 'cooking,cookbooks,cookbook,cookery,food and drink'); add('Graphic Novel', 'graphic novel,graphic novels,comics,comics and graphic novels,manga');
 add('Classic', 'classics,classic,classic literature'); add('Poetry', 'poetry,poems'); add('Humour', 'humor,humour,humorous stories,humorous fiction,funny,comedy fiction');
 add('Action', 'action'); add('Comedy', 'comedy'); add('Drama', 'drama'); add('Animation', 'animation'); add('Documentary', 'documentary'); add('Musical', 'musical'); add('Superhero', 'superhero,superhero film,dc comics,marvel comic,marvel cinematic universe (mcu)');
-/* words: outside words; fiction: 1 fiction, 2 non-fiction, anything else unsure */
-export function suggest(side, words, fiction) {
+export const tagOf = w => MAP[norm(w)] || null;
+/* words: outside words; fiction: 1 fiction, 2 non-fiction, anything else unsure; title: a holiday in the title counts as its tag */
+export function suggest(side, words, fiction, title) {
   const ok = new Set(TAGS[side]), out = new Set();
   for (const w of words) { let t = MAP[norm(w)]; if (side === 'books' && norm(w) === 'comedy') t = 'Humour'; if (t && ok.has(t)) out.add(t); }
+  for (const t of ['Christmas', 'Halloween']) if ((' ' + norm(title) + ' ').includes(' ' + t.toLowerCase() + ' ')) out.add(t);
   if (side === 'books') {
     const f = fiction === 1, nf = fiction === 2;
     out.delete('Fiction'); out.delete('Non-fiction');
@@ -74,5 +76,5 @@ export function suggest(side, words, fiction) {
 /* Hardcover genres carry a count of how many people used them. Keep the ones that are clearly agreed on. */
 export function strongGenres(list) {
   const g = (list || []).filter(x => x && x.tag).map(x => ({ tag: x.tag, n: +x.count || 1 })), top = Math.max(0, ...g.map(x => x.n));
-  return g.filter(x => x.n >= Math.max(top >= 6 ? 2 : 1, top * 0.1)).map(x => x.tag);
+  return g.filter(x => x.n >= Math.max(top >= 3 ? 2 : 1, top * 0.1)).map(x => x.tag);
 }

@@ -2,7 +2,7 @@
    A title is a list of accepted wordings split by "/". "=" in front means the whole title must match, otherwise the words must appear in it. Movies are "title|year". */
 import { norm, arrange, suggest, today } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError } from './sources.js';
-export const CHECK_VER = '1';
+export const CHECK_VER = '2';
 const L = s => s.trim().split(/\s*;\s*/);
 const S = (id, name, by, main, o) => ({ id: 'bs-' + id, side: 'books', kind: 'series', name, by, main: L(main), ...o });
 const M = (id, name, main, o) => ({ id: 'ms-' + id, side: 'movies', kind: 'series', name, by: '', main: L(main), ...o });
@@ -20,6 +20,10 @@ export const CHECKS = [
   S('dogman', 'Dog Man', 'Pilkey', '=Dog Man; Unleashed; Tale of Two Kitties; Dog Man and Cat Kid; Lord of the Fleas; Brawl of the Wild; For Whom the Ball Rolls; Fetch-22; Grime and Punishment; Mothering Heights; Twenty Thousand Fleas; Scarlet Shedder; Big Jim Begins; Big Jim Believes; Sprinkle in Time', { why: 'Kids, comics', ref: 'Wikipedia' }),
   S('percy', 'Percy Jackson and the Olympians', 'Riordan', "Lightning Thief; Sea of Monsters; Titan's Curse; Battle of the Labyrinth; Last Olympian; Chalice of the Gods; Wrath of the Triple Goddess", { why: 'New books added years later', ref: 'publisher list' }),
   S('murder', 'The Murderbot Diaries', 'Wells', 'All Systems Red; Artificial Condition; Rogue Protocol; Exit Strategy; Network Effect; Fugitive Telemetry; System Collapse; Platform Decay', { extras: L('Compulsory; Home'), why: 'Short books that are the main books', ref: 'Fantastic Fiction' }),
+  S('wheel', 'The Wheel of Time', 'Jordan', "Eye of the World; Great Hunt; Dragon Reborn; Shadow Rising; Fires of Heaven; Lord of Chaos; Crown of Swords; Path of Daggers; Winter's Heart; Crossroads of Twilight; Knife of Dreams; Gathering Storm; Towers of Midnight; Memory of Light", { extras: L('New Spring'), why: 'Added after the fixes, long' }),
+  S('dark', 'His Dark Materials', 'Pullman', 'Northern Lights/Golden Compass; Subtle Knife; Amber Spyglass', { why: 'Added after the fixes, two titles for one book' }),
+  S('snicket', 'A Series of Unfortunate Events', 'Snicket', 'Bad Beginning; Reptile Room; Wide Window; Miserable Mill; Austere Academy; Ersatz Elevator; Vile Village; Hostile Hospital; Carnivorous Carnival; Slippery Slope; Grim Grotto; Penultimate Peril; =The End', { why: 'Added after the fixes, kids' }),
+  S('glass', 'Throne of Glass', 'Maas', '=Throne of Glass; Crown of Midnight; Heir of Fire; Queen of Shadows; Empire of Storms; Tower of Dawn; Kingdom of Ash', { why: 'Added after the fixes, teen' }),
   M('hunger', 'The Hunger Games', '=The Hunger Games|2012; Catching Fire|2013; Mockingjay Part 1|2014; Mockingjay Part 2|2015; Ballad of Songbirds|2023; Sunrise on the Reaping|2026', { why: 'Your pick' }),
   M('hp', 'Harry Potter', "Philosopher's Stone/Sorcerer's Stone|2001; Chamber of Secrets|2002; Prisoner of Azkaban|2004; Goblet of Fire|2005; Order of the Phoenix|2007; Half-Blood Prince|2009; Deathly Hallows Part 1|2010; Deathly Hallows Part 2|2011", { why: 'Finished' }),
   M('sw', 'Star Wars', '=Star Wars/New Hope|1977; Empire Strikes Back|1980; Return of the Jedi|1983; Phantom Menace|1999; Attack of the Clones|2002; Revenge of the Sith|2005; Force Awakens|2015; Last Jedi|2017; Rise of Skywalker|2019', { why: 'The nine main films' }),
@@ -30,6 +34,10 @@ export const CHECKS = [
   M('lotr', 'The Lord of the Rings', 'Fellowship of the Ring|2001; Two Towers|2002; Return of the King|2003', { why: 'Three films, more planned' }),
   M('home', 'Home Alone', '=Home Alone|1990; Lost in New York|1992; Home Alone 3|1997; Home Alone 4/Taking Back the House|2002; Holiday Heist|2012; Home Sweet Home Alone|2021', { why: 'Christmas, with TV sequels' }),
   M('jp', 'Jurassic Park', '=Jurassic Park|1993; Lost World|1997; Jurassic Park III|2001; =Jurassic World|2015; Fallen Kingdom|2018; Dominion|2022; Rebirth|2025', { why: 'Name changed partway' }),
+  M('indy', 'Indiana Jones', 'Raiders of the Lost Ark|1981; Temple of Doom|1984; Last Crusade|1989; Crystal Skull|2008; Dial of Destiny|2023', { why: 'Added after the fixes' }),
+  M('matrix', 'The Matrix', '=The Matrix|1999; Matrix Reloaded|2003; Matrix Revolutions|2003; Matrix Resurrections|2021', { why: 'Added after the fixes' }),
+  M('rocky', 'Rocky', '=Rocky|1976; Rocky II|1979; Rocky III|1982; Rocky IV|1985; Rocky V|1990; Rocky Balboa|2006', { why: 'Added after the fixes' }),
+  M('pirates', 'Pirates of the Caribbean', "Black Pearl|2003; Dead Man's Chest|2006; At World's End|2007; On Stranger Tides|2011; Dead Men Tell No Tales/Salazar's Revenge|2017", { why: 'Added after the fixes' }),
   T('books', 'carol', 'A Christmas Carol', 'Dickens', 'Fiction,Classic,Christmas', 'Fantasy,Historical,Horror,Family'),
   T('books', 'grinch', 'How the Grinch Stole Christmas!', 'Seuss', 'Fiction,Kids,Christmas', 'Poetry,Humour,Classic,Family,Fantasy'),
   T('books', 'polar', 'The Polar Express', 'Van Allsburg', 'Fiction,Kids,Christmas', 'Fantasy,Family,Classic,Adventure'),
@@ -45,6 +53,15 @@ export const CHECKS = [
   T('books', 'habits', 'Atomic Habits', 'Clear', 'Non-fiction,Self-help', ''),
   T('books', 'dogman', 'Dog Man', 'Pilkey', 'Fiction,Kids,Graphic Novel', 'Humour,Adventure,Family'),
   T('books', 'salt', 'Salt, Fat, Acid, Heat', 'Nosrat', 'Non-fiction,Cooking', ''),
+  T('books', 'hunger', 'The Hunger Games', 'Collins', 'Fiction,Sci-Fi', 'Teen,Adventure,Fantasy,Thriller,War'),
+  T('books', 'it', 'It', 'King', 'Fiction,Horror', 'Thriller,Fantasy,Mystery,Classic'),
+  T('books', 'web', "Charlotte's Web", 'White', 'Fiction,Kids', 'Classic,Fantasy,Family'),
+  T('books', 'becoming', 'Becoming', 'Obama', 'Non-fiction,Biography', 'Historical'),
+  T('books', 'tattoo', 'The Girl with the Dragon Tattoo', 'Larsson', 'Fiction,Mystery', 'Crime,Thriller'),
+  T('books', 'skip', 'Skipping Christmas', 'Grisham', 'Fiction,Christmas', 'Humour,Family'),
+  T('movies', 'die', 'Die Hard', 1988, 'Action', 'Thriller,Christmas,Crime'), T('movies', 'frozen', 'Frozen', 2013, 'Animation,Family', 'Musical,Fantasy,Adventure,Kids,Comedy,Drama'),
+  T('movies', 'alien', 'Alien', 1979, 'Horror,Sci-Fi', 'Thriller'), T('movies', 'titanic', 'Titanic', 1997, 'Romance,Drama', 'Historical,True Story'),
+  T('movies', 'rocky', 'Rocky', 1976, 'Sports,Drama', 'Romance'), T('movies', 'grinch', 'The Grinch', 2018, 'Animation,Christmas', 'Family,Comedy,Fantasy,Kids'),
   T('movies', 'elf', 'Elf', 2003, 'Comedy,Christmas', 'Family,Fantasy'), T('movies', 'home', 'Home Alone', 1990, 'Comedy,Christmas', 'Family'),
   T('movies', 'polar', 'The Polar Express', 2004, 'Animation,Christmas', 'Family,Adventure,Fantasy,Kids'), T('movies', 'lion94', 'The Lion King', 1994, 'Animation,Family', 'Drama,Adventure,Musical,Kids'),
   T('movies', 'lion19', 'The Lion King', 2019, 'Family', 'Animation,Drama,Adventure,Musical,Kids'), T('movies', 'toy', 'Toy Story', 1995, 'Animation,Comedy', 'Family,Adventure,Fantasy,Kids'),
@@ -83,7 +100,7 @@ export function markTags(c, got) {
   return { score: { right: got.length - wrong.length, total: got.length, wrong, missing }, verdict: !got.length ? 'fail' : wrong.length ? 'fail' : missing.length ? 'close' : 'pass' };
 }
 export function pickSeries(list, name, by) {
-  const near = list.filter(s => !by || !s.by || norm(s.by).includes(norm(by))), strip = s => norm(s).replace(/ (collection|series|saga|trilogy|universe)$/, '');
+  const near = list.filter(s => !by || !s.by || norm(s.by).includes(norm(by))), strip = s => norm(String(s).replace(/\([^)]*\)/g, '')).replace(/ (collection|series|saga|trilogy|universe)$/, '');
   const same = near.filter(s => strip(s.name) === strip(name));
   return (same.length ? same : near).sort((a, b) => (same.length ? (b.readers || 0) - (a.readers || 0) : 0))[0] || null;
 }
@@ -92,10 +109,12 @@ export async function run(env, c, fresh) {
   if (c.kind === 'series') {
     const src = c.side === 'books' ? hardcover : tmdb, found = pickSeries(await src.findSeries(env, c.name, fresh), c.name, c.by);
     if (!found) { verdict = 'fail'; out = { score: { right: 0, total: c.main.length, moved: [], missing: c.main.map(nice), surplus: 0, notFound: true }, got: null }; }
-    else { const got = arrange(c.side, await src.series(env, found.id, fresh), today()), m = markSeries(c, got); verdict = m.verdict; out = { score: m.score, foundAs: found.name, sid: found.id, got }; }
+    else { const got = arrange(c.side, await src.series(env, found.id, fresh), today()), m = markSeries(c, got); verdict = m.verdict;
+      if (c.side === 'movies') { got.maybe = await tmdb.near(env, c.name, [...got.main, ...got.coming], fresh); const lost = c.main.filter(w => m.score.missing.includes(nice(w))); m.score.offered = lost.filter(w => got.maybe.some(x => fits(w, x))).map(nice); m.score.maybe = got.maybe.length; }
+      out = { score: m.score, foundAs: found.name, sid: found.id, got }; }
   } else if (c.kind === 'tags') {
     const b = c.side === 'books' ? await hardcover.book(env, c.name, c.by, fresh) : await tmdb.movie(env, c.name, c.by, fresh);
-    const got = b ? suggest(c.side, b.words, b.fiction) : [], m = markTags(c, got); verdict = b ? m.verdict : 'fail';
+    const got = b ? suggest(c.side, b.words, b.fiction, b.title) : [], m = markTags(c, got); verdict = b ? m.verdict : 'fail';
     out = { score: { ...m.score, notFound: !b }, title: b && b.title, year: b && b.year, cover: b && b.cover, link: b && b.link, tags: got, words: b ? b.words : [], all: b && b.allWords };
   } else {
     const got = []; for (const code of c.codes) { const h = await hardcover.isbn(env, code, fresh); let o = null; try { o = await openlibrary.isbn(env, code, fresh); } catch (e) { if (!(e instanceof SourceError)) throw e; } got.push({ code, title: h && h.title, id: h && h.id, ol: o && o.title, olid: o && o.id }); }
