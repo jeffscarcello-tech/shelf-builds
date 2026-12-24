@@ -1,15 +1,15 @@
 # Status
 
-**Stage 1, proof page: done, waiting for the owner's OK.** Books pass. Movie tags pass. Movie series lists miss the mark and need the plan below.
+**Stage 1, proof page: done and approved Dec 24 2026.** Books pass. Movie tags pass. Movie series lists miss the mark; the owner approved the movie plan below.
 
 ## Installed (seen Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224a (Stage 1 proof v0.1) | bottom of the results page |
+| Test site page, Worker `sagapulsetest` | sp-20261224b (Stage 1 proof v0.2) | bottom of the results page |
 | Test site server | loader s2, commit f31aebf | `/api/health` |
 | Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
 
-Page sp-20261224b (v0.2) is built and waits for a yes to merge. No live site.
+No live site.
 
 ## Results (goal: 9 in 10)
 | | First run | After fixes, with 8 more series and 12 more titles |
@@ -22,12 +22,12 @@ Page sp-20261224b (v0.2) is built and waits for a yes to merge. No live site.
 
 - Of the 8 added series, 7 were right the first time. The Wheel of Time lacked book 4 until a fix.
 - Movie series that fail: The Hunger Games (2 newest missing), Home Alone (2 newest missing), James Bond (1 extra film).
-- Movie plan: keep TMDB, offer same-name movies it leaves out ("Might belong too", finds all 4 missing ones), and let people add or remove movies, with those changes kept forever.
+- Movie plan (approved, for Stage 5): keep TMDB, offer same-name movies it leaves out ("Might belong too", finds all 4 missing ones), and let people add or remove movies, with those changes kept forever.
 - The reference lists: newest entries of Reacher, Murderbot, Dungeon Crawler Carl, The Expanse, Dog Man and Wimpy Kid were checked online on Dec 24 2026, and the Shrek 5 date. The other lists were written from general knowledge.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- OK to go on to Stage 2, and to merge v0.2.
+- Nothing. Stage 2 is approved and gets its own thread.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
