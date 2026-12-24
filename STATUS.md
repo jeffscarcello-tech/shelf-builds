@@ -7,7 +7,7 @@
 |---|---|---|
 | Test site page, Worker `sagapulsetest` | sp-20261224c (Stage 1 proof v0.3) | Settings, Version |
 | Test site page waiting for the yes | sp-20261224d (Books v0.4) | same |
-| Test site server | loader s3, s4 waiting | `/api/health` |
+| Test site server | loader s4, commit aeee306 | `/api/health` |
 | Updater `sagapulse-updater` | u1, checks main every 5 minutes | `/api/health` |
 
 No live site.
@@ -16,6 +16,7 @@ No live site.
 - Home (reading now, next up), Library (search, filters, sort, covers or list, select several), Series (check-off, "I've read them all", "Add the rest to my list", own series, reorder, fix), Add (search, barcode, by hand), item page, tags, Settings. Undo on every change. Movies side says "coming soon".
 - Works with no signal. Lookups need signal.
 - The library is on one phone only until Stage 3. Safari and the Home Screen app keep separate libraries.
+- Checked with real lookups on the test server: search, the Dungeon Crawler Carl series list, a Dune barcode and a cover.
 - Tested with made-up answers: rules, library, server, proof page, every screen at phone sizes and computer size, upright and sideways, light and dark, up to Largest text, and 1,000 books plus 1,000 movies.
 - Not tested on a real iPhone: the camera inside the new Add page, notch and home bar, the date picker, covers offline over days.
 
