@@ -38,6 +38,11 @@ export const CHECKS = [
   M('matrix', 'The Matrix', '=The Matrix|1999; Matrix Reloaded|2003; Matrix Revolutions|2003; Matrix Resurrections|2021', { why: 'Added after the fixes' }),
   M('rocky', 'Rocky', '=Rocky|1976; Rocky II|1979; Rocky III|1982; Rocky IV|1985; Rocky V|1990; Rocky Balboa|2006', { why: 'Added after the fixes' }),
   M('pirates', 'Pirates of the Caribbean', "Black Pearl|2003; Dead Man's Chest|2006; At World's End|2007; On Stranger Tides|2011; Dead Men Tell No Tales/Salazar's Revenge|2017", { why: 'Added after the fixes' }),
+  M('hard', 'Die Hard', '=Die Hard|1988; Die Hard 2|1990; With a Vengeance|1995; Live Free or Die Hard/Die Hard 4|2007; Good Day to Die Hard|2013', { why: 'Added for the second source' }),
+  M('bourne', 'Bourne', 'Bourne Identity|2002; Bourne Supremacy|2004; Bourne Ultimatum|2007; Bourne Legacy|2012; =Jason Bourne|2016', { why: 'Added for the second source' }),
+  M('desp', 'Despicable Me', '=Despicable Me|2010; Despicable Me 2|2013; Despicable Me 3|2017; Despicable Me 4|2024', { why: 'Added for the second source, Minions films are a separate series' }),
+  M('scream', 'Scream', '=Scream|1996; Scream 2|1997; Scream 3|2000; Scream 4|2011; =Scream|2022; Scream VI|2023; Scream 7|2026', { why: 'Added for the second source, two films with one name' }),
+  M('santa', 'The Santa Clause', '=The Santa Clause|1994; Santa Clause 2|2002; Santa Clause 3|2006', { why: 'Added for the second source, Christmas' }),
   T('books', 'carol', 'A Christmas Carol', 'Dickens', 'Fiction,Classic,Christmas', 'Fantasy,Historical,Horror,Family'),
   T('books', 'grinch', 'How the Grinch Stole Christmas!', 'Seuss', 'Fiction,Kids,Christmas', 'Poetry,Humour,Classic,Family,Fantasy'),
   T('books', 'polar', 'The Polar Express', 'Van Allsburg', 'Fiction,Kids,Christmas', 'Fantasy,Family,Classic,Adventure'),
@@ -109,8 +114,10 @@ export async function run(env, c, fresh) {
   if (c.kind === 'series') {
     const src = c.side === 'books' ? hardcover : tmdb, found = pickSeries(await src.findSeries(env, c.name, fresh), c.name, c.by);
     if (!found) { verdict = 'fail'; out = { score: { right: 0, total: c.main.length, moved: [], missing: c.main.map(nice), surplus: 0, notFound: true }, got: null }; }
-    else { const got = arrange(c.side, await src.series(env, found.id, fresh), today()), m = markSeries(c, got); verdict = m.verdict;
-      if (c.side === 'movies') { got.maybe = await tmdb.near(env, c.name, [...got.main, ...got.coming], fresh); const lost = c.main.filter(w => m.score.missing.includes(nice(w))); m.score.offered = lost.filter(w => got.maybe.some(x => fits(w, x))).map(nice); m.score.maybe = got.maybe.length; }
+    else {
+      const full = c.side === 'movies' ? await tmdb.full(env, found.id, fresh) : null, got = arrange(c.side, full ? full.items : await src.series(env, found.id, fresh), today()), m = markSeries(c, got); verdict = m.verdict;
+      if (c.side === 'movies') { got.maybe = await tmdb.near(env, c.name, [...got.main, ...got.coming], fresh); const lost = c.main.filter(w => m.score.missing.includes(nice(w))); m.score.offered = lost.filter(w => got.maybe.some(x => fits(w, x))).map(nice); m.score.maybe = got.maybe.length;
+        const first = markSeries(c, arrange('movies', full.alone, today())); m.score.alone = { right: first.score.right, total: first.score.total, surplus: first.score.surplus, verdict: first.verdict }; m.score.second = full.trouble ? 'down' : full.from ? 'used' : 'no list'; m.score.added = full.added.length; m.score.dropped = full.dropped.length; got.dropped = full.dropped; }
       out = { score: m.score, foundAs: found.name, sid: found.id, got }; }
   } else if (c.kind === 'tags') {
     const b = c.side === 'books' ? await hardcover.book(env, c.name, c.by, fresh) : await tmdb.movie(env, c.name, c.by, fresh);

@@ -1,9 +1,9 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
-import { norm, strongGenres, tagOf } from './rules.js';
+import { norm, strongGenres, tagOf, joinSeries } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
-const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
+const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
-const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library' };
+const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library', wikidata: 'Wikidata' };
 
 export async function ready(env) {
   await env.DB.batch(['CREATE TABLE IF NOT EXISTS appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)', 'CREATE TABLE IF NOT EXISTS apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))',
@@ -106,11 +106,32 @@ export const tmdb = {
     const m = await tm(env, '/movie/' + pick.id, { append_to_response: 'keywords' });
     return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name).filter(w => !GENRES.has(tagOf(w)))] };
   }, fresh),
+  one: (env, id, fresh) => cached(env, 'tmdb', 'o1:' + id, async () => { const m = await tm(env, '/movie/' + String(id).replace(/^tm/, '')); return m && m.title ? movieOf(m) : null; }, fresh),
+  /* the series list with Wikidata's help. If Wikidata is down, TMDB's own list is used as it is. */
+  full: async (env, id, fresh) => {
+    const items = await tmdb.series(env, id, fresh); let j = { add: [], drop: [], from: null };
+    if (items.length > 1) try { j = joinSeries(items, await wikidata.around(env, id, items.map(m => m.id), fresh)); } catch (e) { if (!(e instanceof SourceError)) throw e; j.trouble = e.message; }
+    const added = []; for (const i of j.add) { const m = await tmdb.one(env, i, fresh); if (m) added.push(m); }
+    return { items: [...items.filter(m => !j.drop.includes(m.id)), ...added], alone: items, added: added.map(m => m.id), dropped: items.filter(m => j.drop.includes(m.id)), from: j.from, trouble: j.trouble };
+  },
   /* movies named after the series that its list leaves out. Only ever offered, never added by themselves. */
   near: (env, name, parts, fresh) => cached(env, 'tmdb', 'n1:' + norm(name), async () => {
     const want = norm(name.replace(/ collection$/i, '')), all = []; for (const page of [1, 2]) { const r = await tm(env, '/search/movie', { query: want, page }); all.push(...(r.results || [])); if (page >= (r.total_pages || 1)) break; }
     return all.filter(m => (' ' + norm(m.title) + ' ').includes(' ' + want + ' ') && (m.vote_count >= 100 || !m.release_date)).map(movieOf);
   }, fresh).then(l => l.filter(m => !parts.some(p => p.id === m.id)))
+};
+
+/* ---------- Wikidata: a second opinion on which movies are in a series (public domain, no key). Movies are matched by TMDB number, never by title. ---------- */
+export const wikidata = {
+  around: (env, key, ids, fresh) => cached(env, 'wikidata', 'w1:' + key, async () => {
+    const nums = ids.map(i => String(i).replace(/\D/g, '')).filter(Boolean).slice(0, 60);
+    /* left out: shorts, documentaries and TV specials */
+    const q = 'SELECT DISTINCT ?x ?s ?name ?t WHERE { VALUES ?x { ' + nums.map(n => '"' + n + '"').join(' ') + ' } ?a wdt:P4947 ?x . OPTIONAL { ?a wdt:P179 ?s . ?f wdt:P179 ?s ; wdt:P4947 ?t . FILTER NOT EXISTS { VALUES ?no { wd:Q24862 wd:Q93204 wd:Q1261214 wd:Q17517379 } ?f wdt:P31 ?no } OPTIONAL { ?s rdfs:label ?name FILTER(LANG(?name) = "en") } } }';
+    const r = await call(env, 'wikidata', 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { headers: { accept: 'application/sparql-results+json', 'User-Agent': 'SagaPulse/0.3 (private family library)' } });
+    await note(env, 'wikidata'); const known = new Set(), lists = new Map();
+    for (const b of ((r.body && r.body.results) || {}).bindings || []) { known.add('tm' + b.x.value); if (!b.s || !b.t) continue; const k = b.s.value; if (!lists.has(k)) lists.set(k, { name: b.name ? b.name.value : k, ids: new Set() }); lists.get(k).ids.add('tm' + b.t.value); }
+    return { known: [...known], lists: [...lists.values()].map(l => ({ name: l.name, ids: [...l.ids] })) };
+  }, fresh)
 };
 
 /* ---------- Open Library: backup for titles, ISBN and subjects ---------- */
