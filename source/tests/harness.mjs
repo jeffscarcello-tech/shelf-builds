@@ -5,8 +5,8 @@ export { loader, updater };
 export function makeD1() {
   const db = new DatabaseSync(':memory:');
   /* D1 binds ?1, ?2 by number and accepts them more than once; node:sqlite does the same when given named-by-number parameters */
-  const stmt = (sql, args = []) => { const go = m => { const s = db.prepare(sql), n = Object.fromEntries(args.map((v, i) => ['?' + (i + 1), v])); return args.length ? s[m](n) : s[m](); }; return { bind: (...a) => stmt(sql, a), first: async () => go('get') ?? null, all: async () => ({ results: go('all') }), run: async () => { go('run'); return { success: true }; } }; };
-  return { prepare: s => stmt(s), batch: async l => { for (const s of l) await s.run(); return []; }, _db: db };
+  const stmt = (sql, args = []) => { const go = m => { const s = db.prepare(sql), n = Object.fromEntries(args.map((v, i) => ['?' + (i + 1), v])); return args.length ? s[m](n) : s[m](); }; const n = Math.max(0, ...[...sql.matchAll(/\?(\d+)/g)].map(m => +m[1])), many = () => { if (n !== args.length) throw new Error(`D1 would refuse this: ${args.length} values for ${n} places in ${sql}`); }; return { bind: (...a) => stmt(sql, a), first: async () => (many(), go('get') ?? null), all: async () => (many(), { results: go('all') }), run: async () => { many(); go('run'); return { success: true }; }, _all: () => (many(), { results: go('all') }) }; };
+  return { prepare: s => stmt(s), batch: async l => { db.exec('BEGIN'); try { const r = l.map(s => s._all()); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }, _db: db };
 }
 const J = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers });
 const T = (id, title, o) => ({ id, title, slug: 's' + id, release_date: '2001-01-01', release_year: 2001, users_count: 500, compilation: false, is_partial_book: false, canonical_id: null, literary_type_id: 1, image: null, ...o });
@@ -21,13 +21,14 @@ function bookBy(id) {
   if (id === 400) return { ...T(400, LONG), cached_tags: genre(['Fantasy', 'Mystery', 'Thriller', 'Romance', 'Horror', 'Historical', 'Adventure', 'Western', 'War', 'Sports', 'Crime', 'Humor']), contributions: by('Bartholomew Featherstonehaugh-Cholmondeley the Third'), book_series: [ser(9, LONG, 1)], featured_book_series_id: 91 };
   return null;
 }
-export const world = { hc: 'ok', tm: 'ok', ol: 'ok', calls: [], hp: [...HP, { position: 1, compilation: false, book: T(190, 'Harry Potter e a Pedra Filosofal', { users_count: 9 }) }, { position: 1, compilation: true, book: T(191, 'Harry Potter Box Set') }, { position: null, compilation: false, book: T(192, 'The Tales of Beedle the Bard', { users_count: 300 }) }, { position: null, compilation: false, book: T(193, 'Junk entry', { users_count: 1 }) }],
+export const world = { mails: [], hc: 'ok', tm: 'ok', ol: 'ok', calls: [], hp: [...HP, { position: 1, compilation: false, book: T(190, 'Harry Potter e a Pedra Filosofal', { users_count: 9 }) }, { position: 1, compilation: true, book: T(191, 'Harry Potter Box Set') }, { position: null, compilation: false, book: T(192, 'The Tales of Beedle the Bard', { users_count: 300 }) }, { position: null, compilation: false, book: T(193, 'Junk entry', { users_count: 1 }) }],
   parts: [['The Hunger Games', '2012-03-21'], ['The Hunger Games: Catching Fire', '2013-11-15'], ['The Hunger Games: Mockingjay - Part 1', '2014-11-19'], ['The Hunger Games: Mockingjay - Part 2', '2015-11-18'], ['The Hunger Games: The Ballad of Songbirds & Snakes', '2023-11-15'], ['The Hunger Games: Sunrise on the Reaping', '2026-11-18'], ['The Hunger Games: Not Out Yet', '']] };
 export const real = globalThis.fetch;
 export function fakeWorld(files = {}) {
   globalThis.fetch = async (u, o = {}) => {
     const s = String(u), url = /^https?:/.test(s) ? new URL(s) : null; if (!url || url.hostname === 'localhost') return real(u, o); world.calls.push({ host: url.hostname, path: url.pathname, headers: o.headers || {} });
     const bad = m => (m === 'key' ? J({ error: 'invalid_token' }, 401) : m === 'limit' ? J({ error: 'Too Many Requests' }, 429, { 'Retry-After': '0' }) : m === 'down' ? J({}, 500) : m === 'gone' ? Promise.reject(new TypeError('no network')) : null);
+    if (url.hostname === 'api.resend.com') { if (world.mail === 'down') return J({}, 500); const m = JSON.parse(o.body); world.mails.push({ ...m, key: o.headers.Authorization }); return J({ id: 'x' }); }
     if (url.hostname === 'api.hardcover.app') {
       const x = bad(world.hc); if (x) return x; const { query, variables: v } = JSON.parse(o.body), h = { RateLimit: '"Free";r=8;t=0, "daily";r=4231;t=51234' }, D = d => J({ data: d }, 200, h);
       if (query.includes('"Series"')) return D({ search: { results: { hits: /harry/i.test(v.q) ? [{ document: { id: '7', name: 'Harry Potter', author_name: 'J.K. Rowling', primary_books_count: 7, books_count: 20, readers_count: 9000 } }, { document: { id: '8', name: 'Harry Potter Fan Studies', author_name: 'Someone Else', books_count: 2, readers_count: 3 } }] : [] } } });
