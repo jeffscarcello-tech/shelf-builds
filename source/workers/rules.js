@@ -1,0 +1,78 @@
+/* SagaPulse rules: plain logic only (no network, no database). Series order and counts, titles, and the tag table. */
+export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[\u2019'`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '');
+
+/* today's date in Winnipeg, YYYY-MM-DD */
+export const today = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Winnipeg', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+/* items: { id, title, year, date, pos, users, unnumbered? }.  Returns { main, extras, coming, flags }.
+   Books: whole numbers from 1 up are main, the rest are extras; with no numbers at all, everything counts by date then title.
+   Movies: release order. Anything not out yet goes to "coming" and is never counted. */
+export function arrange(side, items, day = today()) {
+  const flags = [], coming = [], byDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || norm(a.title).localeCompare(norm(b.title));
+  if (side === 'movies') {
+    const main = [];
+    for (const m of [...items].sort(byDate)) (!m.date || m.date > day ? coming : main).push(m);
+    return { main, extras: [], coming, flags };
+  }
+  const key = b => b.date || (b.year ? b.year + '-01-01' : '');
+  const list = items.map(b => ({ ...b, date: key(b) })), at = new Map(), loose = [];
+  for (const b of list) { if (b.pos == null) loose.push(b); else { if (!at.has(b.pos)) at.set(b.pos, []); at.get(b.pos).push(b); } }
+  const picked = [];
+  for (const [pos, same] of [...at].sort((a, b) => a[0] - b[0])) {
+    same.sort((a, b) => (b.users || 0) - (a.users || 0));   // most-shelved copy of a number wins (Hardcover's own advice)
+    picked.push(same[0]);
+    const other = same.slice(1).find(b => norm(b.title) !== norm(same[0].title) && (b.users || 0) >= Math.max(20, (same[0].users || 0) * 0.25));
+    if (other) flags.push({ pos, kept: same[0].title, other: other.title });   // may be a second real book hidden by the one-per-number rule
+  }
+  const names = new Set(picked.map(b => norm(b.title))), un = [];
+  for (const b of loose.sort((a, b) => (b.users || 0) - (a.users || 0))) { const n = norm(b.title); if (!names.has(n)) { names.add(n); un.push(b); } }
+  const isMain = b => b.pos >= 1 && Number.isInteger(b.pos), numbered = picked.some(isMain);
+  let main = numbered ? picked.filter(isMain) : [...picked, ...un].sort(byDate), extras = numbered ? [...picked.filter(b => !isMain(b)), ...un.sort(byDate)] : [];
+  /* a book with no date normally counts as out (old books often lack one), but not when it is numbered after the last dated book */
+  const lastDated = Math.max(-1, ...main.filter(b => b.date && b.pos != null).map(b => b.pos));
+  const soon = b => b.date > day || (!b.date && numbered && b.pos != null && lastDated > 0 && b.pos > lastDated);
+  for (const b of [...main, ...extras]) if (soon(b)) coming.push(b);
+  return { main: main.filter(b => !soon(b)), extras: extras.filter(b => !soon(b)), coming, flags };
+}
+
+/* done: a Set of item ids. Rereads never matter here, because each id is counted once. */
+export function progress(a, done) {
+  const n = a.main.filter(x => done.has(x.id)).length, total = a.main.length, next = a.main.find(x => !done.has(x.id)) || null;
+  return { done: n, total, extrasDone: a.extras.filter(x => done.has(x.id)).length, coming: a.coming.length, next, state: total && n === total ? (a.coming.length ? 'caught up' : 'complete') : 'going' };
+}
+
+/* ---------- tags ---------- */
+const BOTH = ['Mystery', 'Thriller', 'Fantasy', 'Sci-Fi', 'Romance', 'Horror', 'Historical', 'Adventure', 'Family', 'Kids', 'Teen', 'Sports', 'True Story', 'War', 'Western', 'Crime', 'Christmas', 'Halloween'];
+export const TAGS = { books: [...BOTH, 'Fiction', 'Non-fiction', 'Biography', 'Self-help', 'Cooking', 'Graphic Novel', 'Classic', 'Poetry', 'Humour'], movies: [...BOTH, 'Action', 'Comedy', 'Drama', 'Animation', 'Documentary', 'Musical', 'Superhero'] };
+/* the one mapping table: outside word -> my tag. Words that are not here are dropped. */
+const MAP = {};
+const add = (tag, words) => words.split(',').forEach(w => { MAP[norm(w)] = tag; });
+add('Mystery', 'mystery,mysteries,detective,mystery fiction,detective and mystery stories,whodunit'); add('Thriller', 'thriller,thrillers,suspense,psychological thriller');
+add('Fantasy', 'fantasy,epic fantasy,high fantasy,fantasy fiction,urban fantasy'); add('Sci-Fi', 'science fiction,sci-fi,scifi,sci fi,space opera');
+add('Romance', 'romance,romance fiction,love stories,romantic comedy'); add('Horror', 'horror,horror fiction,horror tales');
+add('Historical', 'historical,historical fiction,history'); add('Adventure', 'adventure,adventure fiction,adventure stories,action and adventure');
+add('Family', 'family'); add('Kids', 'childrens,children,childrens fiction,childrens books,picture books,picture book,middle grade,juvenile fiction,juvenile,kids');
+add('Teen', 'young adult,young adult fiction,teen,ya,teen movie'); add('Sports', 'sports,sport,sports film,american football,baseball,basketball,ice hockey,boxing,soccer');
+add('True Story', 'based on true story,based on a true story,true story'); add('War', 'war,world war ii,military fiction,war stories'); add('Western', 'western,westerns');
+add('Crime', 'crime,crime fiction,true crime'); add('Christmas', 'christmas,christmas stories,christmas film,holiday christmas'); add('Halloween', 'halloween');
+add('Fiction', 'fiction'); add('Non-fiction', 'nonfiction,non-fiction,non fiction'); add('Biography', 'biography,autobiography,memoir,biographies,biography and autobiography,biography memoir');
+add('Self-help', 'self help,self-help,personal development,self improvement'); add('Cooking', 'cooking,cookbooks,cookbook,cookery,food and drink'); add('Graphic Novel', 'graphic novel,graphic novels,comics,comics and graphic novels,manga');
+add('Classic', 'classics,classic,classic literature'); add('Poetry', 'poetry,poems'); add('Humour', 'humor,humour,humorous stories,humorous fiction,funny,comedy fiction');
+add('Action', 'action'); add('Comedy', 'comedy'); add('Drama', 'drama'); add('Animation', 'animation'); add('Documentary', 'documentary'); add('Musical', 'musical'); add('Superhero', 'superhero,superhero film,dc comics,marvel comic,marvel cinematic universe (mcu)');
+/* words: outside words; fiction: 1 fiction, 2 non-fiction, anything else unsure */
+export function suggest(side, words, fiction) {
+  const ok = new Set(TAGS[side]), out = new Set();
+  for (const w of words) { let t = MAP[norm(w)]; if (side === 'books' && norm(w) === 'comedy') t = 'Humour'; if (t && ok.has(t)) out.add(t); }
+  if (side === 'books') {
+    const f = fiction === 1, nf = fiction === 2;
+    out.delete('Fiction'); out.delete('Non-fiction');
+    if (f) { out.add('Fiction'); out.delete('Biography'); out.delete('Self-help'); out.delete('Cooking'); }   // a made-up story is none of these
+    if (nf) out.add('Non-fiction');
+  }
+  return TAGS[side].filter(t => out.has(t));
+}
+/* Hardcover genres carry a count of how many people used them. Keep the ones that are clearly agreed on. */
+export function strongGenres(list) {
+  const g = (list || []).filter(x => x && x.tag).map(x => ({ tag: x.tag, n: +x.count || 1 })), top = Math.max(0, ...g.map(x => x.n));
+  return g.filter(x => x.n >= Math.max(top >= 6 ? 2 : 1, top * 0.1)).map(x => x.tag);
+}
