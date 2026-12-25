@@ -1,6 +1,6 @@
 /* The first-time welcome card, Help, About and credits, and Report a problem. The screens and helpers of app.js come in through "ui". */
 function makeHelp(ui) {
-  const { $, esc, mem, btn, toast, sheet, shut, plural } = ui, TAG = 'Books and movies, series by series', ua = navigator.userAgent;
+  const { $, esc, mem, btn, sbox, toast, sheet, shut, plural } = ui, TAG = 'Books and movies, series by series', ua = navigator.userAgent;
   const iOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), droid = /Android/.test(ua), pc = !iOS && !droid;   // an iPad says it is a Mac
   const icon = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, logo = '/icon.svg?v=__BUILD__', ol = l => `<ol>${l.map(x => `<li>${x}</li>`).join('')}</ol>`;
 
@@ -50,7 +50,7 @@ function makeHelp(ui) {
   const url = (what, want) => { const one = s => String(s || '').trim().replace(/\s*\n\s*/g, ' / ').slice(0, 1000), body = `1) What happened: ${one(what)}\n\n2) What I expected: ${one(want)}\n\nDetails for the fix (please leave):\n` + facts().map(x => '• ' + x).join('\n'); return `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent(`SagaPulse problem (${ui.BUILD})`)}&body=${encodeURIComponent(body).replace(/%0A/g, '%0D%0A')}`; };
 
   const PAGES = {
-    help: () => `<input class="field" id="hq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search Help" placeholder="Search Help" style="margin:0 0 12px"><div id="hl">${topics('')}</div>${btn('welcome', 'Show the welcome card')}${btn('report', 'Report a problem')}`,
+    help: () => `${sbox('hq', 'aria-label="Search Help" placeholder="Search Help"', '', 'margin:0 0 12px')}<div id="hl">${topics('')}</div>${btn('welcome', 'Show the welcome card')}${btn('report', 'Report a problem')}`,
     about: () => `<section class="card wl-head"><img src="${logo}" alt=""><h2>SagaPulse</h2><p class="dim">${TAG}</p><p class="sm dim">${esc(ui.LABEL)} <span class="nb">(${ui.BUILD})</span></p></section>
       <section class="card"><h2>Free and private</h2><p>Made for one family. No ads, nothing to buy, and nobody else can see your library unless you share a list with your family. Your account holds your email, a first name and what you put in.</p></section>
       <section class="card"><h2>Movies</h2><p><img src="/tmdb.svg" alt="TMDB" style="height:14px;display:block;margin-bottom:8px">Movie information and pictures from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>. This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p><p>Where to watch from <a href="https://www.justwatch.com/ca" target="_blank" rel="noopener">JustWatch</a>. Movie series are checked against <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>.</p></section>

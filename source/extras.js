@@ -1,6 +1,6 @@
 /* Book extras: bring a list in, save it out, "Do I own this?", lending, the yearly goal and summary, "Pick my next". The screens and helpers of app.js come in through "ui". */
 function makeExtras(ui) {
-  const { $, esc, plural, nice, toast, sheet, shut, btn, seg, text, lst, go, cover, chips, bar, count, place, empty, form, open, draw, act, api, today, S, sub, hm, rated, facts, film, watchCard } = ui, one = ref => ui.lib.get(ui.side, ref), page = () => ui.page(), yr = () => +today().slice(0, 4), cap = s => s[0].toUpperCase() + s.slice(1);
+  const { $, esc, plural, nice, toast, sheet, shut, btn, sbox, seg, text, lst, go, cover, chips, bar, count, place, empty, form, open, draw, act, api, today, S, sub, hm, rated, facts, film, watchCard } = ui, one = ref => ui.lib.get(ui.side, ref), page = () => ui.page(), yr = () => +today().slice(0, 4), cap = s => s[0].toUpperCase() + s.slice(1);
   const stars = n => String(n).replace('.5', '½').replace(/^0½/, '½') + '★';
 
   const pickName = () => (film() ? 'Pick a movie tonight' : 'Pick my next book');
@@ -28,7 +28,7 @@ function makeExtras(ui) {
       const it = one(h.ref), x = it || h.book, own1 = it && it.owned, f = own1 ? { who: [], line: '' } : ui.borrow(x), [a, b] = it ? ownWords(it) : ['No, you don\'t own it', 'It is not in your library.'], s = ui.lib.inSeries(ui.side, h.ref)[0];
       r = `<section class="card" role="status"><p class="big">${esc(f.who.length ? `No, but ${f.who.length > 2 ? f.who.length + ' people in the family do' : f.who.length > 1 ? f.who.join(' and ') + ' do' : f.who[0] + ' does'}` : a)}</p>${f.line ? `<p class="${f.who.length ? 'nx' : 'dim'}">${esc(f.line)}</p>` : ''}<p class="dim">${esc(b)}</p><div class="hero" style="margin-top:12px">${cover(x, 'big')}<div><h2>${esc(x.title)}</h2><p class="dim">${[esc(x.by), x.year].filter(Boolean).join('<br>')}</p></div></div>${s ? `<p style="margin-top:12px">${esc(s.name)}: ${count(s)}.${s.next && !s.partial ? ` Next is ${esc(s.next.title)}.` : ''}</p>` : ''}${it && it.owned ? '' : btn('gotit', 'I own it now', { c: 'pri' })}${it ? btn('item', 'Open it', { v: it.ref }) : btn('wantit', 'Add to ' + S().status.want)}</section>`;
     }
-    return `<div class="card"><label for="oq">Title or ${S().by.toLowerCase()}</label><input class="field" id="oq" type="search" enterkeyhint="search" autocomplete="off" value="${esc(O.q)}">${btn('ownscan', 'Scan the barcode', { c: 'pri' })}</div>${r}<div id="ores"></div>`;
+    return `<div class="card"><label for="oq">Title or ${S().by.toLowerCase()}</label>${sbox('oq', 'placeholder=" "', O.q)}${btn('ownscan', 'Scan the barcode', { c: 'pri' })}</div>${r}<div id="ores"></div>`;
   }
   function ownList() {
     const box = $('ores'); if (!box) return; if (O.q.trim().length < 2) { box.innerHTML = O.hit || O.msg || O.busy ? '' : `<p class="dim" style="margin:0 4px">Checks the books on this phone, even with no signal.${ui.acc.signed ? ' With a signal, it also checks what the family shares.' : ''}</p>`; return; }
