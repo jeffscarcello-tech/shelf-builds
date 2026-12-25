@@ -1,6 +1,6 @@
 # Status
 
-**v1.3.2 (sp-20261225c): every search box has an ✕ that empties it with one tap. Asked for by the owner for both sites: the test site first, then live. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
+**v1.3.2 (sp-20261225c): every search box has an ✕ that empties it with one tap. It is on both sites, on the owner's yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
