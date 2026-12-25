@@ -1,19 +1,19 @@
 # Status
 
-**Stage 8 is built: badges (v1.1, sp-20261224k), waiting for the owner's yes. Both sites are on v1.0. Dec 24 2026 (Winnipeg).**
+**Stage 8 is built: badges (v1.1, sp-20261224k). The owner said yes to both sites; they install it within 5 minutes of the merge. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224j (Books and Movies v1.0) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224k (Books and Movies v1.1) | Settings, Version |
 | Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224j (Books and Movies v1.0), the same files as the test site | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224k (Books and Movies v1.1), the same files as the test site | Settings, Version |
 | Live site server | loader s9, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
 
-## Stage 8: what works (v1.1, not installed yet)
+## Stage 8: what works (v1.1)
 - Badges, 28 on each side: how many read or watched (1 to 1,000), series finished or caught up, months in a row, a lot in one month, yearly goals, tags, decades, ratings, a second go, Christmas. Books only: one author, all three formats. Movies only: 3 hours long, watched with.
 - A card on Home shows the newest and the closest. The page lists the earned ones with their day, then the rest, closest first, with how to earn them.
 - A new badge shows above the normal message for a few seconds. No sound. Undo takes back the change and its badge together.
@@ -104,7 +104,6 @@ The live site changes only when `live/` changes on main, and that needs the owne
 ## Waiting on the owner
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
-- Badges (v1.1): a yes to put it on the sites.
 - Try a real Goodreads or Letterboxd file.
 
 ## Decided
