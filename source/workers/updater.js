@@ -1,11 +1,11 @@
 /* SagaPulse updater Worker: installs builds from GitHub into the site's D1 database.
    GitHub pings /hook on every push (instant); a 5-minute cron is the backup. */
-const UPDATER = 'u3';
+const UPDATER = 'u4';
 const REPO = 'jeffscarcello-tech/shelf-builds';
 const BRANCH = 'main';
 const PART = 50000;
 const APP_KIND = 'sagapulse';
-const SITES = [ { name: 'test', dir: 'test', db: 'TEST_DB' }];   // each site reads only its own folder into its own database
+const SITES = [ { name: 'test', dir: 'test', db: 'TEST_DB' }, { name: 'live', dir: 'live', db: 'LIVE_DB' }];   // each site reads only its own folder into its own database
 
 async function getText(path, ref) {
   const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref || BRANCH}/${path}?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' }, cf: { cacheTtl: 0 } });
