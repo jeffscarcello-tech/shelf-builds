@@ -1,7 +1,7 @@
 /* The family shelf: what others chose to share, and what this library shares. The server decides what may be seen (accounts.js); nothing of someone else's is ever saved on this phone.
    A list is on only while the server says so, so turning one on or off needs a signal. The screens and helpers of app.js come in through "ui". */
 function makeFamily(ui) {
-  const { $, esc, plural, toast, btn, seg, text, lst, cover, sub, empty, open, draw, refresh, acc, mem, lib, Trouble } = ui, OLD = 60000;
+  const { $, esc, plural, toast, btn, sbox, seg, text, lst, cover, sub, empty, open, draw, refresh, acc, mem, lib, Trouble } = ui, OLD = 60000;
   let all = null, busy = false, err = '', at = 0, moving = false, Q = { q: '', k: '', n: 40 }; const shelves = new Map(), asked = new Set();
   const S = () => ui.S(), lists = () => [...S().order.filter(k => k !== 'quit'), ...(ui.side === 'books' ? ['own'] : [])], label = k => (k === 'own' ? 'Owned books' : S().status[k]), kinds = on => on.filter(k => k.startsWith(ui.side + ':')).map(k => k.split(':')[1]).sort((a, b) => lists().indexOf(a) - lists().indexOf(b)), names = on => kinds(on).map(label).join(', '), who = p => p.name || 'Someone', words = e => (e instanceof Trouble ? e.message : (console.error(e), 'Something went wrong. Try again.'));
   const sides = () => seg('sidein', [['books', 'Books'], ['movies', 'Movies']], ui.side, 'Books or movies') + '<div style="height:12px"></div>', here = () => (acc.me ? acc.me.people.find(p => p.id === acc.who) : null) || {};
@@ -45,7 +45,7 @@ function makeFamily(ui) {
       const pid = ui.page().pid, me = pid === acc.who; if (!acc.signed) return PAGES.family(); shelf(pid, ui.side); const x = shelves.get(pid + ':' + ui.side);
       if (!x.d) return sides() + `<div class="card"><p class="${x.err ? 'err' : 'dim'}">${esc(x.err || 'Loading.')}</p>${x.err ? btn('famretry', 'Try again', { c: 'pri' }) : ''}</div>`;
       const ks = kinds(x.d.on), l = lists().filter(k => ks.includes(k)); if (!l.length) return sides() + empty(`No ${S().many} shared`, me ? `The family sees none of your ${S().many}.` : `${who(x.d)} is not sharing ${S().many}.`); if (!l.includes(Q.k)) Q.k = '';
-      return sides() + (me ? '<p class="note" style="margin:0 4px 12px">This is what the family sees.</p>' : '') + `<input class="field" id="shq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search this shelf" placeholder="Search this shelf" value="${esc(Q.q)}" style="margin-top:0">${l.length > 1 ? `<div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...l.map(k => [k, label(k)])].map(([k, t]) => `<button data-a="shk" data-v="${k}" aria-pressed="${Q.k === k}">${esc(t)}</button>`).join('')}</div>` : ''}<div id="shr" style="margin-top:14px"></div>`;
+      return sides() + (me ? '<p class="note" style="margin:0 4px 12px">This is what the family sees.</p>' : '') + `${sbox('shq', 'aria-label="Search this shelf" placeholder="Search this shelf"', Q.q, 'margin-top:0')}${l.length > 1 ? `<div class="pk" style="margin-top:10px" role="group" aria-label="Show">${[['', 'All'], ...l.map(k => [k, label(k)])].map(([k, t]) => `<button data-a="shk" data-v="${k}" aria-pressed="${Q.k === k}">${esc(t)}</button>`).join('')}</div>` : ''}<div id="shr" style="margin-top:14px"></div>`;
     }
   };
   const now = () => { const p = ui.page(), x = p.p === 'shelf' && shelves.get(p.pid + ':' + ui.side); return x && x.d ? x.d.items : []; }, item = ref => now().find(x => x.ref === ref);
