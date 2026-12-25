@@ -99,3 +99,7 @@ export function strongGenres(list) {
   const g = (list || []).filter(x => x && x.tag).map(x => ({ tag: x.tag, n: +x.count || 1 })), top = Math.max(0, ...g.map(x => x.n));
   return g.filter(x => x.n >= Math.max(top >= 3 ? 2 : 1, top * 0.1)).map(x => x.tag);
 }
+
+/* age ratings, mildest first: Canada's own, Quebec's, and the American one when a movie has no Canadian rating. null when it is not one of these */
+const RATED = { G: 0, PG: 1, '14A': 2, '13+': 2, 'PG-13': 2, '18A': 3, '16+': 3, R: 4, A: 4, '18+': 4, 'NC-17': 4 };
+export const certLevel = (c, land) => (c === 'R' && land === 'US' ? 3 : RATED[c] ?? null);

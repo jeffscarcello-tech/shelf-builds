@@ -1,6 +1,6 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
 import { TABLES, sha } from './accounts.js';
-import { norm, strongGenres, suggest, tagOf, joinSeries, isbn10 } from './rules.js';
+import { norm, strongGenres, suggest, tagOf, joinSeries, isbn10, today } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
 const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
@@ -11,13 +11,15 @@ export async function ready(env) {
     'CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, src TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS srcstate (src TEXT PRIMARY KEY, okat INTEGER, errat INTEGER, err TEXT, code TEXT, daily TEXT)',
     'CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, side TEXT NOT NULL, kind TEXT NOT NULL, ver TEXT NOT NULL, verdict TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, till INTEGER NOT NULL)', ...TABLES].map(s => env.DB.prepare(s)));
 }
+const fine = {};   // when a source last said all is well, so twenty movies at once do not write that twenty times
 async function note(env, src, err, daily) {
+  if (!err && !daily && Date.now() - fine[src] < 10000) return; fine[src] = err ? 0 : Date.now();
   if (err) await env.DB.prepare('INSERT INTO srcstate (src, errat, err, code) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(src) DO UPDATE SET errat = ?2, err = ?3, code = ?4').bind(src, Date.now(), err.message, err.code).run();
   else await env.DB.prepare('INSERT INTO srcstate (src, okat, daily) VALUES (?1, ?2, ?3) ON CONFLICT(src) DO UPDATE SET okat = ?2, daily = COALESCE(?3, daily), errat = NULL, err = NULL, code = NULL').bind(src, Date.now(), daily || null).run();
 }
-async function cached(env, src, key, get, fresh) {
+async function cached(env, src, key, get, fresh, ttl = TTL[src]) {
   const k = src + ':' + key, hit = fresh ? null : await env.DB.prepare('SELECT v, at FROM cache WHERE k = ?1').bind(k).first();
-  if (hit && Date.now() - hit.at < TTL[src]) return JSON.parse(hit.v);
+  if (hit && Date.now() - hit.at < ttl) return JSON.parse(hit.v);
   try {
     const v = await get();
     await env.DB.prepare('INSERT OR REPLACE INTO cache (k, src, v, at) VALUES (?1, ?2, ?3, ?4)').bind(k, src, JSON.stringify(v), Date.now()).run();
@@ -144,19 +146,29 @@ async function tm(env, path, q) {
   const r = await call(env, 'tmdb', u, { headers: { accept: 'application/json', ...(v4 ? { Authorization: 'Bearer ' + k } : {}) } }, 500);
   await note(env, 'tmdb'); return r.body;
 }
+/* a few at a time, in order. One failure stops nothing: what worked is given back with it */
+async function several(list, fn, most = 6) { const got = Array(list.length).fill(null); let i = 0, bad = null; await Promise.all(Array.from({ length: Math.min(most, list.length) }, async () => { while (i < list.length && !bad) { const k = i++; try { got[k] = await fn(list[k]); } catch (e) { bad = bad || e; } } })); return { got, bad }; }
 /* tags TMDB has a genre for: there its genre decides, not a loose keyword */
 const GENRES = new Set(['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'Historical', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western']);
-const movieOf = m => ({ id: 'tm' + m.id, title: m.title, date: m.release_date || null, year: m.release_date ? +m.release_date.slice(0, 4) : null, cover: m.poster_path ? 'https://image.tmdb.org/t/p/w185' + m.poster_path : null, link: 'https://www.themoviedb.org/movie/' + m.id });
+const movieOf = m => ({ id: 'tm' + m.id, title: m.title, date: m.release_date || null, year: m.release_date ? +m.release_date.slice(0, 4) : null, cover: m.poster_path ? 'https://image.tmdb.org/t/p/w342' + m.poster_path : null, link: 'https://www.themoviedb.org/movie/' + m.id });
+/* Canada's age rating, or the American one, which says so in "land" */
+function certOf(m) {
+  const at = c => (((m.release_dates || {}).results || []).find(r => r.iso_3166_1 === c) || {}).release_dates || [], pick = (c, l) => l.find(x => at(c).some(d => (d.certification || '').trim() === x)) || null;
+  const ca = pick('CA', ['G', 'PG', '14A', '18A', 'R', 'A', '13+', '16+', '18+']), us = ca ? null : pick('US', ['G', 'PG', 'PG-13', 'R', 'NC-17']); return ca || us ? { cert: ca || us, land: ca ? 'CA' : 'US' } : {};
+}
+const wordsOf = m => [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name).filter(w => !GENRES.has(tagOf(w)))], seriesName = n => String(n || '').replace(/ collection$/i, '');
+/* one movie as the app keeps it, in the same shape as a book */
+const filmOf = m => ({ ...movieOf(m), by: [...new Set((((m.credits || {}).crew) || []).filter(c => c.job === 'Director').map(c => c.name))].slice(0, 2).join(', '), mins: m.runtime || null, ...certOf(m), desc: plainText(m.overview, 1200), tags: suggest('movies', wordsOf(m), null, m.title), series: m.belongs_to_collection ? [{ id: 'tm' + m.belongs_to_collection.id, name: seriesName(m.belongs_to_collection.name), pos: null }] : [] });
 export const tmdb = {
   findSeries: (env, q, fresh) => cached(env, 'tmdb', 'fs1:' + norm(q), async () => ((await tm(env, '/search/collection', { query: q })).results || []).slice(0, 10).map(c => ({ id: c.id, name: c.name, by: '' })), fresh),
-  coll: (env, id, fresh) => cached(env, 'tmdb', 's2:' + id, async () => { const c = (await tm(env, '/collection/' + +id)) || {}; return { name: c.name || '', parts: (c.parts || []).map(movieOf) }; }, fresh),
+  coll: (env, id, fresh) => cached(env, 'tmdb', 's3:' + id, async () => { const c = (await tm(env, '/collection/' + +id)) || {}; return { name: c.name || '', parts: (c.parts || []).map(movieOf) }; }, fresh, 7 * DAY),
   series: async (env, id, fresh) => (await tmdb.coll(env, id, fresh)).parts,
   movie: (env, q, year, fresh) => cached(env, 'tmdb', 'm2:' + norm(q) + '|' + (year || ''), async () => {
     const all = (await tm(env, '/search/movie', { query: q, primary_release_year: year })).results || [], pick = all.find(m => norm(m.title) === norm(q)) || all[0]; if (!pick) return null;
     const m = await tm(env, '/movie/' + pick.id, { append_to_response: 'keywords' });
-    return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: [...(m.genres || []).map(g => g.name), ...(((m.keywords || {}).keywords) || []).map(g => g.name).filter(w => !GENRES.has(tagOf(w)))] };
+    return { ...movieOf(m), series: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name } : null, words: wordsOf(m) };
   }, fresh),
-  one: (env, id, fresh) => cached(env, 'tmdb', 'o2:' + id, async () => { const m = await tm(env, '/movie/' + String(id).replace(/^tm/, '')); return m && m.title ? { ...movieOf(m), mins: m.runtime || null } : null; }, fresh),
+  one: (env, id, fresh) => cached(env, 'tmdb', 'o3:' + id, async () => { const m = await tm(env, '/movie/' + String(id).replace(/^tm/, '')); return m && m.title ? { ...movieOf(m), mins: m.runtime || null } : null; }, fresh),
   /* the series list with Wikidata's help. A movie only Wikidata lists goes in when it carries the series name and is full length (or not out yet); spin-offs and short specials are only offered. If Wikidata is down, TMDB's own list is used as it is. */
   full: async (env, id, fresh) => {
     const { name, parts: items } = await tmdb.coll(env, id, fresh), want = norm(name.replace(/ collection$/i, '')); let j = { add: [], drop: [], from: null };
@@ -164,8 +176,39 @@ export const tmdb = {
     const added = [], offer = []; for (const i of j.add) { const m = await tmdb.one(env, i, fresh); if (m) ((want && (' ' + norm(m.title) + ' ').includes(' ' + want + ' ') && (m.mins >= 60 || !m.mins)) ? added : offer).push(m); }
     return { items: [...items.filter(m => !j.drop.includes(m.id)), ...added], alone: items, offer, added: added.map(m => m.id), dropped: items.filter(m => j.drop.includes(m.id)), from: j.from, trouble: j.trouble };
   },
+  /* everything the app shows about some movies: one question each, 6 at a time */
+  details: async (env, ids, fresh) => {
+    const want = [...new Set(ids.map(i => +String(i).replace(/^tm/, '')).filter(i => i > 0))].slice(0, 20), got = new Map(); if (!want.length) return [];
+    if (!fresh) for (const r of (await env.DB.prepare('SELECT k, v, at FROM cache WHERE k IN (' + want.map((_, i) => '?' + (i + 1)).join(',') + ')').bind(...want.map(i => 'tmdb:d1:' + i)).all()).results) if (Date.now() - r.at < 14 * DAY) got.set(+r.k.slice(8), JSON.parse(r.v));
+    const left = want.filter(i => !got.has(i)), { got: l, bad } = await several(left, i => tm(env, '/movie/' + i, { append_to_response: 'credits,keywords,release_dates' })), put = [];
+    l.forEach((m, k) => { if (!m || !m.title) return; const d = filmOf(m); got.set(left[k], d); put.push(env.DB.prepare('INSERT OR REPLACE INTO cache (k, src, v, at) VALUES (?1, ?2, ?3, ?4)').bind('tmdb:d1:' + left[k], 'tmdb', JSON.stringify(d), Date.now())); });
+    if (put.length) await env.DB.batch(put); if (bad) { const err = bad instanceof SourceError ? bad : new SourceError('tmdb', 'down', 'TMDB could not be reached.'); await note(env, 'tmdb', err); throw err; }
+    return want.map(i => got.get(i)).filter(Boolean);
+  },
+  /* a title typed in the search box, with or without its year. Hardly known movies only when there is little else */
+  look: async (env, q, fresh) => {
+    const ids = await cached(env, 'tmdb', 'q1:' + norm(q), async () => {
+      const y = /^(.*[^\s,(])[\s,(]+((?:19|20)\d\d)\)?$/.exec(q), ask = async p => ((await tm(env, '/search/movie', { include_adult: 'false', ...p })) || {}).results || [], [a, b] = await Promise.all([ask({ query: q }), y ? ask({ query: y[1], primary_release_year: y[2] }) : []]);
+      const same = m => norm(m.title) === norm(q), seen = new Set(), l = (a.some(same) ? [...a, ...b] : [...b, ...a]).filter(m => m.title && !seen.has(m.id) && seen.add(m.id)), known = l.filter(m => same(m) || m.vote_count >= 10 || (m.poster_path && !(m.release_date && m.release_date <= today())));
+      return (known.length >= 3 ? known : l).slice(0, 12).map(m => m.id);
+    }, fresh, 3 * DAY);
+    return tmdb.details(env, ids);
+  },
+  /* which movies are these? list: [{ t: title, y: year }]. The title must be the same and the year at most one off. With no year, only a title that no other movie has */
+  match: async (env, list) => {
+    const { got, bad } = await several(list, x => cached(env, 'tmdb', 'mt1:' + norm(x.t) + '|' + (x.y || ''), async () => {
+      const ask = async p => (((await tm(env, '/search/movie', { query: x.t, include_adult: 'false', ...p })) || {}).results || []).filter(m => norm(m.title) === norm(x.t) || norm(m.original_title) === norm(x.t)), yr = m => +(m.release_date || '').slice(0, 4);
+      let m = null; if (x.y) m = (await ask({ primary_release_year: x.y }))[0] || (await ask({})).find(k => yr(k) && Math.abs(yr(k) - x.y) <= 1) || null; else { const l = await ask({}); m = l.length === 1 ? l[0] : null; }
+      return m ? { id: 'tm' + m.id, title: m.title, by: '', year: yr(m) || null } : null;
+    })); if (bad) throw bad; return got;
+  },
+  /* where to stream, rent or buy it in Canada (JustWatch's list, which must be named wherever it shows). It changes often, so it is asked again after a day */
+  watch: (env, id, fresh) => cached(env, 'tmdb', 'w1:' + +id, async () => {
+    const c = ((((await tm(env, '/movie/' + +id + '/watch/providers')) || {}).results) || {}).CA || {}, names = l => { const n = [...new Set((l || []).sort((a, b) => (a.display_priority || 0) - (b.display_priority || 0)).map(p => p.provider_name))]; return n.filter(x => { const m = /^(.*?) (?:\w+ )?with ads$/i.exec(x); return !(m && n.includes(m[1])); }); };
+    return { link: /^https:\/\/www\.themoviedb\.org\//.test(c.link || '') ? c.link : null, stream: names(c.flatrate), free: names([...(c.free || []), ...(c.ads || [])]), rent: names(c.rent), buy: names(c.buy) };
+  }, fresh, DAY),
   /* movies named after the series that its list leaves out. Only ever offered, never added by themselves. */
-  near: (env, name, parts, fresh) => cached(env, 'tmdb', 'n1:' + norm(name), async () => {
+  near: (env, name, parts, fresh) => cached(env, 'tmdb', 'n2:' + norm(name), async () => {
     const want = norm(name.replace(/ collection$/i, '')), all = []; for (const page of [1, 2]) { const r = await tm(env, '/search/movie', { query: want, page }); all.push(...(r.results || [])); if (page >= (r.total_pages || 1)) break; }
     return all.filter(m => (' ' + norm(m.title) + ' ').includes(' ' + want + ' ') && (m.vote_count >= 100 || !m.release_date)).map(movieOf);
   }, fresh).then(l => l.filter(m => !parts.some(p => p.id === m.id)))

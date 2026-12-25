@@ -3,6 +3,7 @@
 Private, phone-first web app for tracking book and movie series: which ones are done, and what is next.
 
 ## Recent changes
+- Dec 24 2026, sp-20261224h (Books and Movies v0.8), loader s8: the Movies side, where to watch, Pick a movie tonight, Letterboxd import.
 - Dec 24 2026, sp-20261224g (Books v0.7), loader s7: Goodreads import, CSV export, Do I own this, lending, yearly goal and summary, Pick my next book.
 - Dec 24 2026, sp-20261224f (Books v0.6), loader s6, updater u3: sign-in emails through Cloudflare, sign in with Face ID.
 - Dec 24 2026, sp-20261224e (Books v0.5), loader s5, updater u2: email sign-in, a library for each person, sync, dated copies and restore. Covers need a signed-in phone.
@@ -21,7 +22,8 @@ Private, phone-first web app for tracking book and movie series: which ones are 
 - Email: the Worker setting `EMAIL` (type send_email, no key) and the plain setting `MAIL_FROM` (`code@sagapulse.shotpulse.app`). That name has its own Cloudflare sending records and touches nothing else on shotpulse.app. Without both settings, codes show on the screen of a phone that has given the site password.
 - Limits: 40 emails a day in all, 8 codes an hour for an address, 5 guesses for a code, 10 phones, 8 children, signed out after 180 days unused.
 - Book questions: `/api/look`, `/api/books`, `/api/list`, `/api/code`, `/api/match` (up to 40 books from an import, or 5 with a search each), `/api/isbns` (all numbers of up to 40 books) (signed in, or the site password), `/cover` (images from Hardcover and Open Library only, with a cookie given at sign-in).
-- To check a release with real lookups, put a book question such as `look?q=dune` in D1 `appmeta` key `ask`; the timer writes the result to `answer`. Books only.
+- Movie questions: the same `/api/look`, `/api/books` (up to 20), `/api/list` (with `offer`: might belong too) and `/api/match` (up to 20 titles with years), with `side=movies`, plus `/api/watch` (Canada, from JustWatch through TMDB). `/tmdb.svg` is TMDB's logo. Posters come through `/cover`.
+- To check a release with real lookups, put a book question such as `look?q=dune` in D1 `appmeta` key `ask`; the timer writes the result to `answer`. For movies only `moviecheck` works: it gives counts, never TMDB's data.
 - A timer runs any check that is not done yet, then goes quiet. Raising `CHECK_VER` in `checks.js` runs them all again.
 
 ## Rules to keep
@@ -31,7 +33,7 @@ Private, phone-first web app for tracking book and movie series: which ones are 
 - Wikidata: public domain, no key. Movies are matched by TMDB number. A movie only Wikidata lists is added when it carries the series name and is at least an hour long; others are only offered. A movie it knows but leaves out is dropped when it agrees on the rest. If it is down, TMDB's list is used alone.
 
 ## Tests
-`export NODE_PATH=$(npm root -g)`, then run in `source/tests/`: `rules.test.mjs`, `lib.test.mjs`, `server.test.mjs`, `accounts.test.mjs`, and after a build `proof.test.mjs` (first, it makes the pretend barcode video) and `app.test.mjs flow|series|tags|signal|camera|big|look`. `look` measures every screen; `SLICE=0`, `1` and `2` split it, `SHOTS=<folder>` saves pictures. `signin.test.mjs first|family|phones|copies|trouble|look` does the same for accounts (`SLICE=0` to `3`), `face.test.mjs flow|look` (`SLICE=0`, `1`) tests Face ID with a pretend one, `extras.test.mjs rules|server|flow|look` (`SLICE=0` to `2`) tests import, export, goal, lending and picks, and `upgrade.test.mjs` updates a phone from the version before sign-in. All use made-up answers.
+`export NODE_PATH=$(npm root -g)`, then run in `source/tests/`: `rules.test.mjs`, `lib.test.mjs`, `server.test.mjs`, `accounts.test.mjs`, and after a build `proof.test.mjs` (first, it makes the pretend barcode video) and `app.test.mjs flow|series|tags|signal|camera|big|look`. `look` measures every screen; `SLICE=0`, `1` and `2` split it, `SHOTS=<folder>` saves pictures. `signin.test.mjs first|family|phones|copies|trouble|look` does the same for accounts (`SLICE=0` to `3`), `face.test.mjs flow|look` (`SLICE=0`, `1`) tests Face ID with a pretend one, `extras.test.mjs rules|server|flow|look` (`SLICE=0` to `2`) tests import, export, goal, lending and picks, `movies.test.mjs rules|server|flow|more|boxd|big|look` (`SLICE=0` to `2`) tests the Movies side, and `upgrade.test.mjs` updates a phone from the version before sign-in. All use made-up answers.
 
 `source/workers/site.mjs` is a separate, not yet installed public page about the app.
 
