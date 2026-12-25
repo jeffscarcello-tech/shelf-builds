@@ -1,4 +1,4 @@
-// Taps through the books app in Chromium with made-up books. Run after build.mjs. Parts: flow, wipe, tags, series, signal, camera, big, look (all of them when none is named).
+// Taps through the books app in Chromium with made-up books. Run after build.mjs. Parts: flow, wipe, sorts, tags, series, signal, camera, big, look (all of them when none is named).
 import { makeEnv, install, serve, world, checker, LONG } from './harness.mjs'; import { measure } from './measure.mjs'; import { ready } from '../workers/sources.js'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright'), ok = checker(), shots = process.env.SHOTS || path.join(os.tmpdir(), 'sp-app-shots'); fs.mkdirSync(shots, { recursive: true });
 const env = makeEnv(); await install(env); await ready(env); const site = await serve(env), only = process.argv.slice(2);
@@ -63,6 +63,14 @@ async function wipe() {
   await tab(p, 'home'); await p.click('#sides [data-v=movies]'); await tab(p, 'add'); await gone('aq', 'Movies, Add'); await p.fill('#aq', 'elf'); await clear('aq', 'Movies, Add'); await tab(p, 'library'); if (await p.locator('#lq').count()) { await p.fill('#lq', 'elf'); await clear('lq', 'Movies, Library'); }
   await end(p, 'wipe');
 }
+/* Sort by: the library and the Series tab, remembered for each side */
+async function sorts() {
+  const p = await page(), tiles = () => p.evaluate(() => [...document.querySelectorAll('.tile')].map(t => t.getAttribute('aria-label').split(/[,.]/)[0]).join()), ser = () => p.evaluate(() => [...document.querySelectorAll('[data-a=ser] .l b')].map(b => b.textContent).join());
+  await p.evaluate(async () => { const L = __saga.lib, one = async f => { L.act(f); await new Promise(r => setTimeout(r, 4)); }; for (const [side, s] of [['books', 'hc'], ['movies', 'tm']]) { for (const [t, y] of [['Bravo', 2001], ['Alpha', 2010], ['Charlie', 1980]]) await one(() => L.add(side, { title: t, year: y, hand: 1 }, 'want')); for (const n of ['Yellow', 'Blue', 'Red']) await one(() => L.follow(side, { id: 'u' + s + n, name: n, own: 1 })); } });
+  await tab(p, 'library'); ok((await p.textContent('.so span')) === 'Sort by' && (await tiles()) === 'Charlie,Alpha,Bravo', 'says Sort by, newest added first: ' + await tiles()); for (const [k, w] of [['oldest', 'Bravo,Alpha,Charlie'], ['titlez', 'Charlie,Bravo,Alpha'], ['yearold', 'Charlie,Bravo,Alpha'], ['title', 'Alpha,Bravo,Charlie']]) { await p.selectOption('#ls', k); ok((await tiles()) === w, 'library by ' + k); }
+  await tab(p, 'series'); ok((await ser()) === 'Blue,Red,Yellow', 'series: ' + await ser()); await p.selectOption('#ss', 'added'); ok((await ser()) === 'Red,Blue,Yellow', 'series, newest added: ' + await ser()); await p.selectOption('#ss', 'name'); ok((await ser()) === 'Blue,Red,Yellow' && (await p.inputValue('#ss')) === 'name', 'series by name');
+  await p.click('#sides [data-v=movies]'); ok((await p.inputValue('#ss')) === 'going', 'movies keep their own choice'); await tab(p, 'library'); ok((await p.inputValue('#ls')) === 'added' && /Last watched/.test(await p.textContent('#ls')), 'also in the library, in movie words'); await p.waitForTimeout(300); await p.reload(); await p.waitForSelector('#view > *'); await p.click('#sides [data-v=books]'); await tab(p, 'series'); ok((await p.inputValue('#ss')) === 'name', 'remembered after closing'); await tab(p, 'library'); ok((await tiles()) === 'Alpha,Bravo,Charlie', 'and in the library'); await end(p, 'sorts');
+}
 async function look([w, h, dark, text]) {
   const land = h < 500, safe = land ? '--sat:0px!important;--sab:21px!important;--sal:59px!important;--sar:59px!important' : w < 500 ? '--sat:59px!important;--sab:34px!important' : '', tag = w + 'x' + h + (dark ? '-dark' : '') + (text ? '-' + text : ''), p = await page({ viewport: { width: w, height: h }, safe, local: { theme: dark ? 'dark' : 'light', ...(text ? { text } : {}) } });
   const see = async n => { await p.waitForTimeout(50); const bad = await p.evaluate(measure); ok(!bad.length, n + ' ' + tag + ': ' + bad.slice(0, 4).join(' | ')); if (process.env.SHOTS && (w === 375 || w === 1280 || w === 667)) { await p.screenshot({ path: `${shots}/${n}-${tag}.png` }); } };
@@ -73,6 +81,6 @@ async function look([w, h, dark, text]) {
   await end(p, 'look ' + tag);
 }
 const sizes = [[375, 667], [393, 852], [430, 932], [667, 375], [852, 393], [932, 430], [1280, 800]].flatMap(([w, h]) => [[w, h, false], [w, h, true]]); sizes.push([375, 667, false, 'xl'], [667, 375, true, 'xl'], [430, 932, true, 'l']);
-const parts = { flow, wipe, series, tags, camera, big, look: null }, jobs = Object.entries(parts).filter(([k]) => !only.length || only.includes(k)).flatMap(([k, f]) => (f ? [[k, f]] : sizes.filter((s, i) => !process.env.SLICE || i % 3 === +process.env.SLICE).map(s => ['look ' + s, () => look(s)])));
+const parts = { flow, wipe, sorts, series, tags, camera, big, look: null }, jobs = Object.entries(parts).filter(([k]) => !only.length || only.includes(k)).flatMap(([k, f]) => (f ? [[k, f]] : sizes.filter((s, i) => !process.env.SLICE || i % 3 === +process.env.SLICE).map(s => ['look ' + s, () => look(s)])));
 const work = async () => { for (let j; (j = jobs.shift());) try { await j[1](); } catch (e) { ok(false, j[0] + ': ' + String(e.stack || e).slice(0, 700)); } }; await Promise.all(Array.from({ length: 4 }, work)); if (!only.length || only.includes('signal')) try { await signal(); } catch (e) { ok(false, 'signal: ' + String(e.stack || e).slice(0, 700)); }   // last and alone: it changes the made-up world and the installed version
 await br.close(); site.close(); ok.end('App ' + (only.join(' ') || 'all')); void LONG;

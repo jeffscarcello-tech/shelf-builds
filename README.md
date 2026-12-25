@@ -3,6 +3,7 @@
 Private, phone-first web app for tracking book and movie series: which ones are done, and what is next.
 
 ## Recent changes
+- Dec 25 2026, sp-20261225d (Books and Movies v1.4), loader s11: Sort by on more lists, Find in Libby.
 - Dec 25 2026, sp-20261225c (Books and Movies v1.3.2), loader s11: an ✕ in every search box.
 - Dec 25 2026, sp-20261225b (Books and Movies v1.3.1), loader s11: layout check of every screen, with fixes.
 - Dec 25 2026, sp-20261225a (Books and Movies v1.3), loader s11: Borrow, don't buy.

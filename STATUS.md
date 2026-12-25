@@ -1,17 +1,23 @@
 # Status
 
-**v1.3.2 (sp-20261225c): every search box has an ✕ that empties it with one tap. It is on both sites, on the owner's yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
+**v1.4 (sp-20261225d): Sort by on more lists, and Find in Libby, both asked for by the owner. On the TEST site; the live site stays on v1.3.2 until the owner says yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261225c (Books and Movies v1.3.2) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261225d (Books and Movies v1.4) | Settings, Version |
 | Test site server | loader s11 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225c (Books and Movies v1.3.2), the same files as the test site | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225c (Books and Movies v1.3.2) | Settings, Version |
 | Live site server | loader s11, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Sorting and Libby (v1.4)
+- Sort by now says so on the box. Library: newest or oldest added, title both ways, author or director, best rated, last read or watched, newest or oldest year. Series tab: started first (as before), name, newest added, fewest left, last read or watched. A family shelf: newest or oldest added, title, author. Remembered on the phone; Library and Series keep one choice for each side.
+- Find in Libby, on a book's page beside Find at my library, opens libbyapp.com/search/winnipeg/search/query-<title and last name>/page-1. Checked on Dec 25 2026: the library's own link (guides.wpl.winnipeg.ca/od) leads to libbyapp.com/library/winnipeg, and a search for Dune showed its copies. No card number or PIN is asked for or kept.
+- Page only, so both servers stay on loader s11.
+- Not tested: a real iPhone, and whether the link opens the Libby app or its website there.
 
 ## The ✕ in search boxes (v1.3.2)
 - In all five: Add, Library, Do I own this?, a family shelf and Help, Books and Movies. It shows only when something is typed, and the keyboard stays up. On Add, the results stay until the next search.
