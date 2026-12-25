@@ -3,6 +3,7 @@
 Private, phone-first web app for tracking book and movie series: which ones are done, and what is next.
 
 ## Recent changes
+- Dec 25 2026, sp-20261225b (Books and Movies v1.3.1), loader s11: layout check of every screen, with fixes.
 - Dec 25 2026, sp-20261225a (Books and Movies v1.3), loader s11: Borrow, don't buy.
 - Dec 24 2026, sp-20261224l (Books and Movies v1.2), loader s10: the family shelf.
 - Dec 24 2026, sp-20261224k (Books and Movies v1.1): badges. No server change.
@@ -43,6 +44,8 @@ Private, phone-first web app for tracking book and movie series: which ones are 
 - Wikidata: public domain, no key. Movies are matched by TMDB number. A movie only Wikidata lists is added when it carries the series name and is at least an hour long; others are only offered. A movie it knows but leaves out is dropped when it agrees on the rest. If it is down, TMDB's list is used alone.
 
 ## Tests
+Layout: `layout.test.mjs <part>` goes through every screen and pop-up with `layout-check.mjs`, and every message (part `says`). Parts and options are at the top of the file. Add each new screen and pop-up to its list. `selftest.mjs` proves the checker and runs first. `python3 tests/untested-buttons.py "*.html *.js" "tests/*.mjs"`, in `source/`, lists buttons no test names.
+
 `export NODE_PATH=$(npm root -g)`, then run in `source/tests/`: `rules.test.mjs`, `lib.test.mjs`, `server.test.mjs`, `accounts.test.mjs`, and after a build `proof.test.mjs` (first, it makes the pretend barcode video) and `app.test.mjs flow|series|tags|signal|camera|big|look`. `look` measures every screen; `SLICE=0`, `1` and `2` split it, `SHOTS=<folder>` saves pictures. `signin.test.mjs first|family|phones|copies|trouble|look` does the same for accounts (`SLICE=0` to `3`), `face.test.mjs flow|look` (`SLICE=0`, `1`) tests Face ID with a pretend one, `extras.test.mjs rules|server|flow|look` (`SLICE=0` to `2`) tests import, export, goal, lending and picks, `movies.test.mjs rules|server|flow|more|boxd|big|look` (`SLICE=0` to `2`) tests the Movies side, `help.test.mjs flow|look` (`SLICE=0`, `1`) tests the welcome card and Help, `news.test.mjs flow|look` (`SLICE=0`, `1`) tests New in your series and the library link, `badges.test.mjs rules|flow|look` (`SLICE=0`, `1`) tests badges, `family.test.mjs rules|flow|borrow|look` (`SLICE=0`, `1`) tests the family shelf, who may see what, and Borrow, don't buy, `updater.test.mjs` tests that each site gets only its own folder, and `upgrade.test.mjs` updates a phone from the version before sign-in. All use made-up answers.
 
 Barcode reader: [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) 3.1.9, MIT licence (`source/vendor`).

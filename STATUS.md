@@ -1,17 +1,23 @@
 # Status
 
-**Stage 10, Borrow, don't buy (v1.3, sp-20261225a, loader s11), is on both sites, on the owner's yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
+**v1.3.1 (sp-20261225b): a layout check of every screen, with fixes, asked for by the owner for both sites. It goes on the test site first, then live. Stage 10, Borrow, don't buy, is finished. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261225a (Books and Movies v1.3) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261225b (Books and Movies v1.3.1) | Settings, Version |
 | Test site server | loader s11 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225a (Books and Movies v1.3), the same files as the test site | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225b (Books and Movies v1.3.1), the same files as the test site | Settings, Version |
 | Live site server | loader s11, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Layout check (v1.3.1)
+- Every screen, pop-up and message, Books and Movies, was measured from a small phone (320 px) to a computer, upright and sideways, light and dark, with a notch and home bar, with normal data and with very long names, lots of items and Largest text. The pictures were looked at too.
+- Fixed: messages could lie on the buttons of an open pop-up (now above it) and grow taller than the screen; long page names were cut off on small phones; a box was drawn around some page titles; covers showed under the Select several buttons; My note showed only its first words (now all of it); the tick covered the title on plain covers; pop-ups were squeezed when the phone is sideways; the sort choice was cut off in larger text; the links to Goodreads and Letterboxd were hard to tap; words broke in the middle in Largest text.
+- Page only, so both servers stay on loader s11.
+- Not tested: a real iPhone (the keyboard over a box, the Home Screen app's height, how a swipe feels).
 
 ## Stage 10: Borrow, don't buy (v1.3)
 - A new switch on the family shelf, Books side: Owned books. Off until a person, or a child's parent, turns it on. It shares the books marked I own it, and whether each is paper, ebook or audio. Never who one is lent to, and never a title kept off the family shelf.
