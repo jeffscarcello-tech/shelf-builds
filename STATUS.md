@@ -1,14 +1,14 @@
 # Status
 
-**Stage 10, Borrow, don't buy (v1.3, sp-20261225a, loader s11), is built and tested and waits for the owner's yes to go on the test site. Both sites are on v1.2 (sp-20261224l, loader s10). Dec 25 2026 (Winnipeg).**
+**Stage 10, Borrow, don't buy (v1.3, sp-20261225a, loader s11), is on both sites, on the owner's yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224l (Books and Movies v1.2) | Settings, Version |
-| Test site server | loader s10 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224l (Books and Movies v1.2), the same files as the test site | Settings, Version |
-| Live site server | loader s10, the same files as the test site | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261225a (Books and Movies v1.3) | Settings, Version |
+| Test site server | loader s11 | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225a (Books and Movies v1.3), the same files as the test site | Settings, Version |
+| Live site server | loader s11, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
@@ -131,7 +131,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- After the owner's yes: put server loader s11 on the test Worker, then merge, then check the test site. The live site needs a separate yes.
+- Nothing picked yet. Ideas offered before: TV shows, or use it for a while and fix what bugs the owner.
 - When a page needs new server files, upload those to a site before its page is installed.
 - Next names: build sp-<date>a (or b on Dec 25), loader s12, updater u5.
 - Only if asked: a daily check of problem reports.
