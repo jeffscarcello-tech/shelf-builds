@@ -1,15 +1,28 @@
 # Status
 
-**Stage 4 is built: Goodreads import, export, Do I own this, lending, yearly goal and summary, Pick my next book. Dec 24 2026.** It is on the test site, and the installed file matches the repo. Stage 5, the movies side, is next, in its own thread.
+**Stage 5 is built: the Movies side. Dec 24 2026.** Stage 6 is next, in its own thread, after the owner's yes.
 
 ## Installed (Dec 24 2026)
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224g (Books v0.7) | Settings, Version |
-| Test site server | loader s7 | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224h (Books and Movies v0.8), once this is on main | Settings, Version |
+| Test site server | loader s8 | `/api/health` |
 | Updater `sagapulse-updater` | u3, checks main every 5 minutes | `/api/health` |
 
 No live site.
+
+## Stage 5: what works
+- The Movies switch opens the same Home, Library, Series and Add as books. Statuses: Want to Watch, Watched, Didn't Finish.
+- Series count what is out ("4 of 6 watched, 1 coming"), say "caught up" and never "complete" while more is coming. A movie with no release date is Coming. Release order at first; a person's own order is remembered, and either can be shown.
+- Might belong too: movies the series list leaves out are offered. The answer, yes or no, is kept for good.
+- The year shows everywhere, so remakes are never mixed up. A film with the same name as a book stays apart from it.
+- Movie page: length, age rating (Canada's, or the US one marked as such), Watched with, disc or digital, and where to stream, rent or buy it in Canada (from JustWatch, asked fresh when a movie is opened).
+- Pick a movie tonight: by chance, with limits for time, age rating and tag. Movies with an unknown length or rating are left out of those limits, and the page says how many.
+- Letterboxd import: the zip as it is, or its CSV files. Same preview, "mine wins" and Undo as books. Export, goal and year page (with time watched) work for movies too.
+- TMDB: credit and small logo in Settings. Its information is refreshed after 30 days and thrown away after 140 days on the phone; pictures go within 150 days. None of it is kept in a person's own records, apart from the title and year of movies they added.
+- Choices made for the owner: moving a movie from Want to Watch to Watched, or ticking it on Home, dates it today; ticks inside a series are "date unknown"; Do I own this and lending stay books only.
+- Tested with made-up movies: every new screen at phone and computer size, light and dark, up to Largest text, no signal, a source down, two phones, 1,000 books plus 1,000 movies, plus every older test.
+- Not tested: a real iPhone, a real Letterboxd file.
 
 ## Stage 4: what works
 - Import and export (Settings, or the empty Home page): a Goodreads file, or any CSV with a Title column. A preview shows every book, what was found online, what is already here, and turns shelves into tags. Nothing is added until "Bring in". Undo after.
@@ -37,7 +50,7 @@ No live site.
 - Not tested on a real iPhone: signing in, the code filling itself in, saving and opening the backup file, two real phones, days offline, Face ID itself (tested with a pretend one), and a real sign-in email arriving.
 
 ## Stage 2: what works
-- Home (reading now, next up), Library (search, filters, sort, covers or list, select several), Series (check-off, "I've read them all", "Add the rest to my list", own series, reorder, fix), Add (search, barcode, by hand), item page, tags, Settings. Undo on every change. Movies side says "coming soon".
+- Home (reading now, next up), Library (search, filters, sort, covers or list, select several), Series (check-off, "I've read them all", "Add the rest to my list", own series, reorder, fix), Add (search, barcode, by hand), item page, tags, Settings. Undo on every change.
 - Works with no signal. Lookups need signal.
 - Safari and the Home Screen app keep separate libraries until you sign in on both.
 - Checked with real lookups on the test server: search, the Dungeon Crawler Carl series list, a Dune barcode and a cover.
@@ -61,8 +74,8 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Try Stage 4 on the iPhone with a real Goodreads file.
-- Try sign-in on the iPhone: emailed code, Face ID, then a second phone or computer.
+- Try the Movies side on the iPhone, with a real Letterboxd file if there is one.
+- Try a real Goodreads file, and signing in: emailed code, Face ID, then a second phone or computer.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
@@ -72,4 +85,4 @@ No live site.
 - The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
 
 ## Next
-- Stage 5, the movies side, as in the brief, at medium effort. Goal, year page, picks, export and lending already work by side; the import, "Do I own this?" and the number lookups are books only. Next build sp-<date>a (or h on Dec 24), loader s8, updater u4.
+- Stage 6, as in the brief, after the owner's yes. Next build sp-<date>a (or i on Dec 24), loader s9, updater u4.
