@@ -1,6 +1,6 @@
 # Status
 
-**v1.3.1 (sp-20261225b): a layout check of every screen, with fixes, asked for by the owner for both sites. It goes on the test site first, then live. Stage 10, Borrow, don't buy, is finished. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
+**v1.3.1 (sp-20261225b): a layout check of every screen, with fixes, is on both sites, on the owner's yes. Stage 10, Borrow, don't buy, is finished. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
