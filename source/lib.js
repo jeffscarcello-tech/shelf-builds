@@ -6,6 +6,7 @@
      s:<side>:<series id> a series I follow or made. "add:<ref>", "del:<ref>", "pos:<ref>", "main:<ref>", "out:<ref>" and "order" are my changes to it. "seen:<ref>" is news I put away: 1 announced, 2 out. "rel" puts my order aside for the release order.
      t:<side>:<key>       a tag I made, renamed, merged, hid or deleted.
      g:<side>:<year>      my goal for a year: { n }.
+     g:<side>:badges      badges I earned: { "won:<badge id>": the day, or 1 when the day is not known } (badges.js).
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
 import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, certLevel } from './workers/rules.js';
 export const SIDES = {
@@ -254,7 +255,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     const old = openCopy(list); if (everything) { const by = new Map(list.map(r => [r.id, r.v])); for (const s of ['books', 'movies']) for (const it of old.all(s)) if (by.get(it.id).del) by.set(it.id, { ...by.get(it.id), del: 0 }); for (const id of new Set([...recs.keys(), ...by.keys()])) { const v = by.get(id) || {}, f = {}; for (const k of new Set([...Object.keys((recs.get(id) || { v: {} }).v), ...Object.keys(v)])) f[k] = v[k] ?? null; put(id, f); } return; }
     const back = r => put(r.id, r.v), items = new Set();
     for (const s of ['books', 'movies']) { for (const it of old.all(s)) if (!find(s, { ...it, id: it.ref })) items.add(it.id); }
-    for (const r of list) { const k = r.id[0], side = r.id.split(':', 2)[1]; if (k === 'i' && items.has(r.id)) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'p' && items.has(r.v.item) && !r.v.del) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'g' && r.v.n && !(recs.get(r.id) || { v: {} }).v.n) back(r); else if (k === 's' && r.v.on && !(recs.get(r.id) || { v: {} }).v.on) back(r); else if (k === 't' && !r.v.del && !r.v.into && r.v.name && !tagNamed(side, r.v.name) && !(recs.get(r.id) || { v: {} }).v.into) back({ id: r.id, v: { ...r.v, del: 0 } }); }
+    for (const r of list) { const k = r.id[0], side = r.id.split(':', 2)[1]; if (k === 'i' && items.has(r.id)) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'p' && items.has(r.v.item) && !r.v.del) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'g' && r.id.endsWith(':badges')) { const h = (recs.get(r.id) || { v: {} }).v; put(r.id, Object.fromEntries(Object.entries(r.v).filter(([f, x]) => x && !h[f]))); } else if (k === 'g' && r.v.n && !(recs.get(r.id) || { v: {} }).v.n) back(r); else if (k === 's' && r.v.on && !(recs.get(r.id) || { v: {} }).v.on) back(r); else if (k === 't' && !r.v.del && !r.v.into && r.v.name && !tagNamed(side, r.v.name) && !(recs.get(r.id) || { v: {} }).v.into) back({ id: r.id, v: { ...r.v, del: 0 } }); }
   }
   return { unsent, waiting, sent, take, resend, calm, copy, restore, recs, out, put, act, merge: list => { for (const r of list) { recs.set(r.id, recs.has(r.id) ? merge(recs.get(r.id), r) : r); clock = Math.max(clock, ...Object.values(r.t), 0); } ver++; }, touch: () => { ver++; }, get ver() { return ver; },
     get, all, find, add, setStatus, addPlay, remove, tick, list, has, plays, edit: (id, f) => put(id, f),

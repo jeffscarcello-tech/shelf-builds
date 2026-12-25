@@ -14,10 +14,14 @@ const peek = new Map(), named = new Map();   // things only looked at, not kept:
 const learnt = ref => { const b = peek.get(ref); if (b && !lib.out.has(side + ':' + ref)) lib.learn(side, b.id === ref ? b : { ...b, was: ref }); };   // what the search already told us is kept as soon as the book is
 const info = ref => lib.get(side, ref) || lib.out.get(side + ':' + ref) || peek.get(ref);
 /* do something, save it, show it, and offer Undo */
-function act(msg, fn) { const undo = lib.act(fn); for (const r of peek.keys()) if (lib.get(side, r)) learnt(r); draw(); fill(); if (msg) toast(msg, () => { undo(); draw(); toast('Undone'); }); return undo; }
+function act(msg, fn) { const { undo: back, got } = bdg.earn(side, fn), undo = () => { won = null; back(); }; cheer(got); for (const r of peek.keys()) if (lib.get(side, r)) learnt(r); draw(); fill(); if (msg) toast(msg, () => { undo(); draw(); toast('Undone'); }); else if (got.length) toast(''); return undo; }
+/* the same without a message or Undo, for small changes on a page */
+function quick(fn) { const { got } = bdg.earn(side, fn); cheer(got); if (got.length) toast(''); }
+/* a new badge shows on top of whatever message comes next, for a few seconds */
+let won = null; const cheer = got => { if (got.length) won = { h: bdg.news(got), till: Date.now() + 6000 }; };
 
 /* ---------- small helpers ---------- */
-let tt; function toast(m, undo, ms) { const t = $('toast'); t.innerHTML = `<div><span>${esc(m)}</span>${undo ? '<button>Undo</button>' : ''}</div>`; if (undo) t.querySelector('button').onclick = () => { t.innerHTML = ''; undo(); }; clearTimeout(tt); tt = setTimeout(() => { t.innerHTML = ''; }, ms || (undo ? 7000 : 3200)); }
+let tt; function toast(m, undo, ms) { const t = $('toast'), w = won && won.till > Date.now() ? won.h : ''; if (w) ms = Math.max(ms || 0, 7000); t.innerHTML = w + (m ? `<div><span>${esc(m)}</span>${undo ? '<button>Undo</button>' : ''}</div>` : ''); if (undo) t.querySelector('button').onclick = () => { t.innerHTML = ''; won = null; undo(); }; clearTimeout(tt); tt = setTimeout(() => { t.innerHTML = ''; }, ms || (undo ? 7000 : 3200)); }
 class Trouble extends Error {}
 async function api(path, opt = {}) {
   let r; try { r = await fetch('/api/' + path, { cache: 'no-store', ...(opt.body ? { method: 'POST', body: opt.body } : {}), headers: acc.key ? { Authorization: 'Bearer ' + acc.key } : {} }); } catch (e) { throw new Trouble('No signal. Your library still works, and you can type things in yourself.'); }
@@ -61,6 +65,9 @@ const acc = makeAccount({ $, esc, mem, plural, toast, sheet, shut, btn, text, ls
 /* ---------- import, export, Do I own this, goal, year, pick my next (extras.js) ---------- */
 const ex = makeExtras({ $, esc, plural, nice, toast, sheet, shut, btn, seg, text, lst, go, cover, chips, bar, count, place, empty, sub, hm, rated, facts, film, watchCard: ref => watchCard(ref), form: (...a) => form(...a), open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), api: (...a) => api(...a), keep: (...a) => keep(...a), named, follow: () => freshen(), search: q => { AD().got = null; open('add'); search(q); }, page: () => page, today, Trouble, acc, S, L: () => L(), get side() { return side; }, get lib() { return lib; } });
 
+/* ---------- badges (badges.js) ---------- */
+const bdg = makeBadges({ esc, nice, btn, lst, text, get side() { return side; }, lib });
+
 /* ---------- welcome card, Help, About, Report a problem (help.js) ---------- */
 const hlp = makeHelp({ $, esc, mem, btn, toast, sheet, shut, plural, empty, api: (...a) => api(...a), acc, BUILD, LABEL, after: () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); }, get side() { return side; }, get lib() { return lib; } });
 
@@ -72,7 +79,7 @@ const PAGES = {
     if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, sub(it)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
     if (next.length) h += `<section class="card"><h2>Next up</h2>${lst(next.slice(0, 12).map(({ s, e }) => `<li class="it">${`<button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(e)}${text(e.title, `${esc(place(s, e))} in ${esc(s.name)}`, bar(s) + `<small>${count(s)}</small>`)}</button>`}${film() ? `<button class="chk" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-pressed="false" aria-label="Watched ${esc(e.title)} today">✓</button>` : `<button class="ib" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-label="Start ${esc(e.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button>`}</li>`))}</section>`;
     if (!now.length && !next.length) h += empty('Nothing on the go', film() ? 'Tick off part of a series, and the next one to watch shows here.' : 'When you start a book or tick off part of a series, it shows here.', btn('tab', `Find a ${S().one}`, { c: 'pri', v: 'add' }));
-    return h + ex.home() + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
+    return h + ex.home() + bdg.home() + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
   },
   library() {
     const f = L(), all = lib.all(side); if (!all.length) return acc.loading() || empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
@@ -138,7 +145,7 @@ const PAGES = {
     const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
     return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="${film() ? 'Movie night' : 'Beach reads'}"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
   },
-  ...acc.PAGES, ...ex.PAGES, ...hlp.PAGES,
+  ...acc.PAGES, ...ex.PAGES, ...bdg.PAGES, ...hlp.PAGES,
   settings() {
     const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
     return acc.card() + `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
@@ -148,7 +155,7 @@ const PAGES = {
       <section class="card"><h2>Help and credits</h2>${btn('go', 'Help', { v: 'help' })}${btn('go', 'About and credits', { v: 'about' })}</section>`;
   }
 };
-const TITLE = { ...acc.TITLE, ...ex.TITLE, ...hlp.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TITLE = { ...acc.TITLE, ...ex.TITLE, ...bdg.TITLE, ...hlp.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
@@ -175,8 +182,8 @@ function draw() {
   if (page.p === 'library') { results(); if ($('lq')) { $('lq').oninput = e => { L().q = e.target.value; L().n = 60; results(); }; $('ls').onchange = e => { L().sort = e.target.value; mem.set('sort-' + side, e.target.value); results(); }; } }
   if ($('af')) $('af').onsubmit = e => { e.preventDefault(); $('aq').blur(); search($('aq').value); }; if ($('aq')) $('aq').oninput = e => { AD().q = e.target.value; };
   if ($('tf')) $('tf').onsubmit = e => { e.preventDefault(); const n = $('tn').value; if (!tagKey(n)) return; const have = lib.tagNamed(side, n); if (have && !have.hidden) return toast(`You already have ${have.name}`); $('tn').blur(); act(`Made the tag ${n.trim()}`, () => lib.newTag(side, n)); };
-  for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; lib.act(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
-  for (const i of document.querySelectorAll('[data-w]')) i.onchange = () => { lib.act(() => lib.edit(i.dataset.w, { with: i.value.trim().replace(/;/g, ',') || null })); toast('Saved'); };
+  for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; quick(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
+  for (const i of document.querySelectorAll('[data-w]')) i.onchange = () => { quick(() => lib.edit(i.dataset.w, { with: i.value.trim().replace(/;/g, ',') || null })); toast('Saved'); };
   if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
   acc.wire(); ex.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
@@ -288,7 +295,7 @@ const A = {
   again() { const it = one(page.ref); act(`${S().again}: ${plural(it.plays.length + 1, 'time')} now`, () => lib.addPlay(it.id, today())); },
   ptoday(v) { act('Watched today', () => lib.edit(v, { date: today() })); },
   unplay(v) { act('Removed that time', () => lib.edit(v, { del: 1 })); },
-  star(v) { const it = one(page.ref), n = +v; lib.act(() => lib.edit(it.id, { rating: it.rating === n ? n - .5 : it.rating === n - .5 ? null : n })); draw(); }, own() { const it = one(page.ref); lib.act(() => lib.edit(it.id, { owned: it.owned ? null : 1 })); draw(); }, fmt(v) { const it = one(page.ref); lib.act(() => lib.edit(it.id, { format: it.format === v ? null : v })); draw(); },
+  star(v) { const it = one(page.ref), n = +v; quick(() => lib.edit(it.id, { rating: it.rating === n ? n - .5 : it.rating === n - .5 ? null : n })); draw(); }, own() { const it = one(page.ref); lib.act(() => lib.edit(it.id, { owned: it.owned ? null : 1 })); draw(); }, fmt(v) { const it = one(page.ref); quick(() => lib.edit(it.id, { format: it.format === v ? null : v })); draw(); },
   tagedit() { tagSheet([id(page.ref)], 'Tags'); }, del() { const it = one(page.ref); act(`Removed ${it.title}`, () => lib.remove(it.id)); if (!info(page.ref)) A.back(); },
   fix() { const it = one(page.ref); sheet(`<h3 id="sh">Fix the title or ${S().by.toLowerCase()}</h3><form id="hf"><label for="ht">Title</label><input class="field" id="ht" maxlength="200" required value="${esc(it.title)}"><label for="hb">${S().by}</label><input class="field" id="hb" maxlength="120" value="${esc(it.by)}"><label for="hy">Year</label><input class="field" id="hy" inputmode="numeric" maxlength="4" value="${esc(it.year || '')}"><button class="btn pri">Save</button></form>`); $('hf').onsubmit = e => { e.preventDefault(); const t = $('ht').value.trim(), f = { title: t, by: $('hb').value.trim(), year: +$('hy').value || null, fixed: 1 }; if (!t) return; shut(); act('Saved', () => lib.edit(it.id, f)); }; },
   addto() { const l = lib.allSeries(side).sort((a, b) => b.own - a.own || a.name.localeCompare(b.name)); sheet(`<h3 id="sh">Add to a series</h3>${l.map(s => btn('addto2', s.name, { v: s.id })).join('')}${btn('newser', 'Make a new series', { c: 'pri' })}`); },
@@ -344,5 +351,5 @@ addEventListener('online', () => { if (page.err) { page.err = null; refresh(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.addEventListener('controllerchange', quiet)).catch(() => {});
   setTimeout(quiet, 2500); await acc.begin(sync); fill(); freshen();
 })();
-window.__saga = { lib, acc, hlp };
+window.__saga = { lib, acc, hlp, bdg };
 })();

@@ -1,17 +1,26 @@
 # Status
 
-**Stage 7 is built: New in your series, Find at my library (v1.0). Both sites are on v1.0. Dec 24 2026 (Winnipeg).**
+**Stage 8 is built: badges (v1.1, sp-20261224k). The owner said yes to both sites; they install it within 5 minutes of the merge. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224j (Books and Movies v1.0) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224k (Books and Movies v1.1) | Settings, Version |
 | Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224j (Books and Movies v1.0), the same files as the test site | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224k (Books and Movies v1.1), the same files as the test site | Settings, Version |
 | Live site server | loader s9, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Stage 8: what works (v1.1)
+- Badges, 28 on each side: how many read or watched (1 to 1,000), series finished or caught up, months in a row, a lot in one month, yearly goals, tags, decades, ratings, a second go, Christmas. Books only: one author, all three formats. Movies only: 3 hours long, watched with.
+- A card on Home shows the newest and the closest. The page lists the earned ones with their day, then the rest, closest first, with how to earn them.
+- A new badge shows above the normal message for a few seconds. No sound. Undo takes back the change and its badge together.
+- A badge stays when a finished series gets a new book. Taking back the tick, date or book that earned it takes it away.
+- Badges a library had already earned before this version show as Earned, with no day.
+- Badges sync and are in the backup copies. No server change: loader s9 stays.
+- Tested: every suite, every new screen at all sizes, light and dark, up to Largest text, 1,000 books. Not tested on a real iPhone.
 
 ## Stage 7: what works
 - New in your series, on Home: books and movies of the owner's series that came out in the last 60 days, and ones announced since the last lookup. A number on the Home tab, a dot on the other side's button. ✕ puts one away on every phone, with Undo. No emails.
@@ -20,7 +29,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - Find at my library, on every book: opens the Winnipeg Public Library catalogue searching for the title and author. The app never sees a card number or PIN.
 - No server change: both sites stay on loader s9.
 - Tested: every suite, every new screen at all sizes, light and dark, up to Largest text.
-- Not tested: the library's results page itself. Its site turns away automated visitors. The address has the same form as a catalogue search link published with an episode of the Time to Read podcast. Not tested on a real iPhone either.
+- The library button works: tried by the owner on Dec 24 2026. Its site turns away automated visitors, so tests check the address only.
 
 ## Stage 6: what works
 - Welcome card for somebody new: how to put the app on the Home Screen (iPhone, Android, computer), then four steps to get started. Never shown to anyone who is signed in or has a library. Help can show it again.
@@ -95,7 +104,6 @@ The live site changes only when `live/` changes on main, and that needs the owne
 ## Waiting on the owner
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
-- Tap Find at my library on one book to check that the library's results page lists it.
 - Try a real Goodreads or Letterboxd file.
 
 ## Decided
@@ -106,5 +114,5 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Next build sp-<date>a (or k on Dec 24), loader s10, updater u5.
-- Only if asked: achievements, a shared family shelf, a daily check of problem reports.
+- Next build sp-<date>a (or l on Dec 24), loader s10, updater u5.
+- Only if asked: a shared family shelf, a daily check of problem reports.
