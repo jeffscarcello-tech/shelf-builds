@@ -1,15 +1,25 @@
 # Status
 
-**Stage 5 is built: the Movies side. Dec 24 2026.** Stage 6 is next, in its own thread, after the owner's yes.
+**Stage 6 is built: welcome card, Help, credits, Report a problem. The live site is up with v0.8. Dec 24 2026 (Winnipeg).**
 
-## Installed (Dec 24 2026)
+## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224h (Books and Movies v0.8), once this is on main | Settings, Version |
-| Test site server | loader s8 | `/api/health` |
-| Updater `sagapulse-updater` | u3, checks main every 5 minutes | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224i (Books and Movies v0.9), once this is on main | Settings, Version |
+| Test site server | loader s9 | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224h (Books and Movies v0.8) | Settings, Version |
+| Live site server | loader s8, the same files as the test site had | `/api/health` |
+| Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
-No live site.
+The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Stage 6: what works
+- Welcome card for somebody new: how to put the app on the Home Screen (iPhone, Android, computer), then four steps to get started. Never shown to anyone who is signed in or has a library. Help can show it again.
+- Help: 14 topics, a search, works with no signal.
+- About and credits: the logo, privacy in two lines, TMDB, JustWatch, Wikidata, Hardcover, Open Library and the barcode reader.
+- Report a problem: two boxes, then an email with version, phone type and counts. No titles or names. The address is `CONTACT_EMAIL`, given only to signed-in people (loader s9).
+- Full test pass on this build: every suite, every screen at 375, 393, 430 and 1280 px, upright and sideways, light and dark, up to Largest text.
+- Not tested: a real iPhone, a real report email. The live address was not opened from here; the installed file was compared with the repo in the database.
 
 ## Stage 5: what works
 - The Movies switch opens the same Home, Library, Series and Add as books. Statuses: Want to Watch, Watched, Didn't Finish.
@@ -74,15 +84,18 @@ No live site.
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Try the Movies side on the iPhone, with a real Letterboxd file if there is one.
-- Try a real Goodreads file, and signing in: emailed code, Face ID, then a second phone or computer.
+- Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
+- Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
+- Try v0.9 on the test site, then say yes to putting it on the live site (page, and server s9).
+- Try a real Goodreads or Letterboxd file.
 
 ## Decided
 - Name SagaPulse, logo 2 (half book, half film). Separate family libraries; kids without email sit under a parent. Humour is books only. 34 starting tags.
 - An undated book numbered after the last dated one shows as Coming.
 - Sign-in emails go through Cloudflare, not Resend. Free: 3,000 a month and 200 a day, shared with the other apps. SagaPulse stops itself at 40 a day.
 - The GitHub webhook is skipped for now. The 5-minute check is enough.
-- The public page for sagapulse.shotpulse.app is written (`source/workers/site.mjs`) but not set up. It waits for the live site.
+- The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Stage 6, as in the brief, after the owner's yes. Next build sp-<date>a (or i on Dec 24), loader s9, updater u4.
+- v0.9 to the live site after the owner's yes. Next build sp-<date>a (or j on Dec 24), loader s10, updater u5.
+- Only if asked: new-release alerts, achievements, a shared family shelf, a daily check of problem reports.

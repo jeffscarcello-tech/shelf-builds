@@ -155,6 +155,6 @@ function makeAccount(ui) {
   async function leave() { await writes; for (const p of me ? me.people : []) if (p.id !== who) await openStore(p.id).drop(); if (who) await store.drop(); setKey(null); setMe(null); for (const k of ['who', 'last', 'code']) mem.set(k, null); await caches.delete('sagapulse-covers').catch(() => {}); location.reload(); }
   addEventListener('storage', e => { if (e.key === 'sagapulse-who' && e.newValue !== (who || null)) location.reload(); });   // the app is open twice, and the other one changed person
 
-  return { give, store, track, get who() { return who; }, get key() { return key || pass; }, get signed() { return !!key; }, now: () => (sy ? sy.now() : Date.now()), begin, start, run, nudge, others, banner, loading, chip, card, wire, PAGES, A, TITLE: { signin: () => 'Sign in', people: () => 'People and phones', face: () => (/^your/.test(Face.NAME) ? 'Fingerprint or face' : Face.NAME), backup: () => 'Backup and restore' },
+  return { give, store, track, get who() { return who; }, get key() { return key || pass; }, get signed() { return !!key; }, get known() { return !!(key || me); }, now: () => (sy ? sy.now() : Date.now()), begin, start, run, nudge, others, banner, loading, chip, card, wire, PAGES, A, TITLE: { signin: () => 'Sign in', people: () => 'People and phones', face: () => (/^your/.test(Face.NAME) ? 'Fingerprint or face' : Face.NAME), backup: () => 'Backup and restore' },
     /* a lookup was refused */ refused() { if (key) { lost(); return !!pass; } pass = null; mem.set('pass', null); return false; } };
 }

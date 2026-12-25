@@ -59,6 +59,9 @@ const acc = makeAccount({ $, esc, mem, plural, toast, sheet, shut, btn, text, ls
 /* ---------- import, export, Do I own this, goal, year, pick my next (extras.js) ---------- */
 const ex = makeExtras({ $, esc, plural, nice, toast, sheet, shut, btn, seg, text, lst, go, cover, chips, bar, count, place, empty, sub, hm, rated, facts, film, watchCard: ref => watchCard(ref), form: (...a) => form(...a), open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), api: (...a) => api(...a), keep: (...a) => keep(...a), named, follow: () => freshen(), search: q => { AD().got = null; open('add'); search(q); }, page: () => page, today, Trouble, acc, S, L: () => L(), get side() { return side; }, get lib() { return lib; } });
 
+/* ---------- welcome card, Help, About, Report a problem (help.js) ---------- */
+const hlp = makeHelp({ $, esc, mem, btn, toast, sheet, shut, plural, empty, api: (...a) => api(...a), acc, BUILD, LABEL, after: () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); }, get side() { return side; }, get lib() { return lib; } });
+
 /* ---------- pages ---------- */
 const PAGES = {
   home() {
@@ -132,17 +135,17 @@ const PAGES = {
     const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
     return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="${film() ? 'Movie night' : 'Beach reads'}"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
   },
-  ...acc.PAGES, ...ex.PAGES,
+  ...acc.PAGES, ...ex.PAGES, ...hlp.PAGES,
   settings() {
     const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
     return acc.card() + `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
       <section class="card"><h2>What is in it</h2><p>${Object.entries(SIDES).map(([k, d]) => `${plural(lib.all(k).length, d.one)} and ${k === 'movies' ? plural(lib.allSeries(k).length, 'movie series') : plural(lib.allSeries(k).length, 'book series')}.`).join('<br>')}</p>${btn('datap', 'Import and export')}${btn('tagsp', 'Change my tags')}${btn('wipe', 'Clear information from the web')}<p class="sm dim" style="margin-top:8px">Covers, descriptions and series lists are fetched again. Your own ticks, ratings, notes and tags stay.</p></section>
       <section class="card"><h2>Lookups</h2><p id="src" class="dim">Tap to see if the book and movie sources are working.</p>${btn('src', 'Check the sources')}</section>
-      <section class="card"><h2>Version</h2><p>${esc(LABEL)} (${BUILD})</p>${btn('check', 'Check for updates')}</section>
-      <section class="card sm dim"><p><img src="/tmdb.svg" alt="TMDB" style="height:14px;display:block;margin-bottom:8px">Movie information and pictures from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>. This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p><p>Where to watch from <a href="https://www.justwatch.com/ca" target="_blank" rel="noopener">JustWatch</a>. Movie series are checked against <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a>.</p><p>Book information from <a href="https://hardcover.app" target="_blank" rel="noopener">Hardcover</a> and <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a>. Barcode reader: zxing-wasm (<a href="/zxing-license.txt" target="_blank" rel="noopener">licence</a>).</p><p><a href="/proof?v=${BUILD}">Stage 1 test results</a></p></section>`;
+      <section class="card"><h2>Version</h2><p>${esc(LABEL)} (${BUILD})</p>${btn('check', 'Check for updates')}${btn('report', 'Report a problem')}</section>
+      <section class="card"><h2>Help and credits</h2>${btn('go', 'Help', { v: 'help' })}${btn('go', 'About and credits', { v: 'about' })}</section>`;
   }
 };
-const TITLE = { ...acc.TITLE, ...ex.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TITLE = { ...acc.TITLE, ...ex.TITLE, ...hlp.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
@@ -170,11 +173,11 @@ function draw() {
   for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; lib.act(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
   for (const i of document.querySelectorAll('[data-w]')) i.onchange = () => { lib.act(() => lib.edit(i.dataset.w, { with: i.value.trim().replace(/;/g, ',') || null })); toast('Saved'); };
   if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
-  acc.wire(); ex.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+  acc.wire(); ex.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
 /* something arrived in the background: show it, but never while someone is typing */
-let late = false; const refresh = () => { if (/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
-document.addEventListener('focusout', () => setTimeout(() => { if (late && !/^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '')) { late = false; draw(); } }, 150));
+let late = false; const refresh = () => { if (page.p === 'help') return; if (/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
+document.addEventListener('focusout', () => setTimeout(() => { if (late && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) { late = false; draw(); } }, 150));
 function open(p, o) { note(); page = { ...o, p, tab: TABS.includes(p) ? p : page.tab, side }; history.pushState(page, ''); show(0); }
 const note = () => { page.top = $('main').scrollTop; history.replaceState(page, ''); };
 function show(top) { shut(); draw(); $('main').scrollTop = top; const h = $('view').querySelector('h2[tabindex]'); if (h) h.focus({ preventScroll: true }); }
@@ -248,7 +251,7 @@ const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => 
 
 /* ---------- what every button does ---------- */
 const A = {
-  ...acc.A, ...ex.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); freshen(); },
+  ...acc.A, ...ex.A, ...hlp.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); freshen(); },
   sidein(v) { side = v; mem.set('side', v); page.side = v; history.replaceState(page, ''); draw(); },
   tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
   go(v) { open(v, { sid: page.sid }); }, back() { history.state && history.state.root ? A.tab('home') : history.back(); }, item(v) { open('item', { ref: v }); }, ser(v) { open('ser', { sid: v }); }, shut() { shut(); },
@@ -329,10 +332,10 @@ addEventListener('online', () => { if (page.err) { page.err = null; refresh(); }
 (async () => {
   page = { p: 'home', tab: 'home', side, root: true }; history.replaceState(page, ''); look(); let sync = null;
   try { const [m, o] = await Promise.all([acc.store.all('mine'), acc.store.all('out')]); lib.merge(m.filter(r => r.id[0] !== '~')); sync = m.find(r => r.id === '~sync'); for (const x of o) lib.out.set(x.k, x.x); lib.touch(); const old = lib.expire(140 * 864e5); if (old.length) acc.store.del('out', old).catch(() => {}); } catch (e) { toast('This browser will not save anything (a private window?). Your changes are lost when you close it.', null, 12000); }
-  if (acc.start()) open('signin'); else draw(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const mid = acc.start(); if (mid) open('signin'); else draw(); hlp.begin(mid);
   if ('BroadcastChannel' in window) { chan = new BroadcastChannel('sagapulse-' + acc.who); chan.onmessage = e => { lib.merge(e.data); refresh(); }; }   // the same library open twice
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.addEventListener('controllerchange', quiet)).catch(() => {});
   setTimeout(quiet, 2500); await acc.begin(sync); fill(); freshen();
 })();
-window.__saga = { lib, acc };
+window.__saga = { lib, acc, hlp };
 })();

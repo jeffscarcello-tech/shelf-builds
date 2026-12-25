@@ -12,6 +12,10 @@
 <link rel="icon" href="/icon.svg?v=__BUILD__">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=__BUILD__">
 <title>SagaPulse</title>
+<meta name="description" content="Books and movies, series by series">
+<meta property="og:title" content="SagaPulse">
+<meta property="og:description" content="Books and movies, series by series">
+<meta property="og:image" content="https://sagapulse.shotpulse.app/icon-512.png?v=__BUILD__">
 <style>
 :root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);color-scheme:light;font-size:16px}
 :root[data-side=books]{--bg:#f7f0df;--card:#fffaf0;--card2:#efe5cd;--line:#d9caa6;--tx:#1f2a22;--dim:#5a5f4c;--acc:#1f5c43;--onacc:#fff;--ok:#1f6b3f;--warn:#8a5200;--bad:#a82318}
@@ -22,7 +26,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);-webkit-text-size-adjust:100%}
 body{font:1rem/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;overscroll-behavior:none;overflow-wrap:anywhere}
-button,input,select{font:inherit;color:inherit}button{cursor:pointer}h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}[hidden]{display:none!important}
 #app{position:fixed;inset:0;display:flex;flex-direction:column}
 .in{max-width:688px;margin:0 auto}.dim{color:var(--dim)}.sm{font-size:.875rem}.err{color:var(--bad);font-weight:700}.note{color:var(--warn);font-weight:700}a{color:var(--acc);font-weight:700}
 .top{flex:none;padding:calc(var(--sat) + 8px) calc(var(--sar) + 16px) 8px calc(var(--sal) + 16px);background:var(--bg)}
@@ -37,6 +41,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer}h1,h2,h3,p,
 .row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}.row.dr{display:flex}.row>*{flex:1 1 0;min-width:0;margin:0!important}
 .field+label,.st4+label,.row+label,p+label,.pk+form label{margin-top:16px}#sb form+.btn{margin-top:10px}
 .field{display:block;width:100%;min-width:0;min-height:52px;border-radius:14px;border:1px solid var(--dim);background:var(--bg);padding:10px 14px;font-size:max(1.0625rem,16px);margin-top:6px;-webkit-appearance:none;appearance:none}input[type=date].field{text-align:left}label,.lb{display:block;font-weight:700}label+label,.field+label,.field+.lb,.field+.btn,.seg+label,.seg+.btn,.seg+.lb,.err+.btn{margin-top:14px}
+textarea.field{resize:none;line-height:1.35}
 select.field{background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:7px 7px;background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-repeat:no-repeat;padding-right:36px;text-overflow:ellipsis;margin:0;font-weight:700;font-size:max(1rem,16px)}
 .list{margin:8px -16px -16px}.it{display:flex;align-items:center;gap:12px;padding:0 16px 0 0;border-top:1px solid var(--line);min-height:76px}.card>.list:first-child{margin-top:-16px}.card>.list:first-child>.it:first-child{border-top:0}
 .go{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:76px;padding:8px 0 8px 16px;border:0;background:none;text-align:left}.go .l{flex:1;min-width:0}.go .l b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:750;line-height:1.25}.go .l small{display:block;font-size:.875rem;color:var(--dim);margin-top:2px}.it.nxt{background:var(--card2)}.nx{color:var(--acc);font-weight:800}
@@ -64,6 +69,9 @@ select.field{background-image:linear-gradient(45deg,transparent 50%,currentColor
 .wt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin:4px 0 10px}.wt dt{font-weight:800}.wt dd{margin:0}#wti .btn{margin-top:10px}
 .mv{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font-weight:900;padding:0}.mv+.mv{margin-left:-4px}.mv[disabled]{opacity:.35}
 .empty{text-align:center;padding:28px 16px}.empty h2{font-size:1.25rem;font-weight:900}.empty p{margin:8px auto 0;max-width:36ch}.empty .btn{margin-top:16px}
+#welcome{position:fixed;inset:0;z-index:70;overflow-y:auto;overflow-x:hidden;background:var(--bg);padding:calc(var(--sat) + 24px) calc(var(--sar) + 16px) calc(var(--sab) + 20px) calc(var(--sal) + 16px)}#welcome .in{max-width:480px}#welcome #wlt{font-size:1.25rem;font-weight:900;outline:none}#welcome ol{margin:0;padding-left:1.5em}#welcome li{margin-top:10px}#welcome ol+p{margin-top:12px}#welcome .wl-head{margin-bottom:18px}
+.wl-head{text-align:center}.wl-head img{width:88px;height:88px;display:block;margin:0 auto 8px}.wl-head h1,.card.wl-head>h2{font-size:1.625rem;font-weight:900;letter-spacing:-.02em;margin:0}
+.hp{padding:0 16px}.hp summary{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;font-weight:800;cursor:pointer;list-style:none}.hp summary::-webkit-details-marker{display:none}.hp summary::after{content:'›';margin-left:auto;color:var(--acc);font-weight:900;font-size:1.25rem}.hp[open] summary::after{transform:rotate(90deg)}.hp ul{list-style:disc;padding:0 0 14px 1.2em}.hp li{margin-top:6px}
 #sheet{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:flex-end}#sheet>div{width:100%;max-width:720px;margin:0 auto;max-height:88vh;max-height:88dvh;display:flex;flex-direction:column;position:relative;background:var(--card);border-radius:20px 20px 0 0;overflow:hidden}
 #sb{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:18px calc(var(--sar) + 16px) calc(var(--sab) + 16px) calc(var(--sal) + 16px)}#sb h3{font-size:1.25rem;padding-right:48px;margin-bottom:10px;outline:none}#sb p{margin-bottom:12px}#sb .pk+label{margin-top:16px}
 #x{position:absolute;top:8px;right:calc(var(--sar) + 8px);z-index:2}#cam{width:100%;height:min(46vh,360px);object-fit:cover;border-radius:14px;background:#000;display:block;margin:10px 0}
@@ -91,5 +99,6 @@ body:has(#res.sel) #toast{bottom:calc(var(--sab) + 150px)}
 </div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh" hidden><div><button id="x" class="ib" data-a="shut" aria-label="Close">✕</button><div id="sb"></div></div></div>
 <div id="toast" role="status"></div>
+<div id="welcome" role="dialog" aria-modal="true" aria-labelledby="wlt" hidden></div>
 <script>/*__JS__*/</script>
 </body></html>
