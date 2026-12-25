@@ -1,9 +1,9 @@
 /* SagaPulse site Worker: serves the app from D1, keeps the outside keys on the server, signs people in, and runs the Stage 1 proof checks. */
-import { arrange, suggest, today, isbn13 } from './rules.js';
+import { arrange, suggest, today, isbn13, norm } from './rules.js';
 import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
 import { accounts, daily, over, who } from './accounts.js';
-const LOADER = 's7', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+const LOADER = 's8', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -24,7 +24,7 @@ async function signIn(request, env) {
   const till = String(Date.now() + PASS_DAYS * 86400000); return withCover(env, request, json({ pass: till + '.' + await sign(env, till) }));
 }
 
-/* ---------- the app's questions (books; movies come in Stage 5) ---------- */
+/* ---------- the app's questions. Books and movies get answers in the same shape ---------- */
 /* Hardcover first. When it is down or knows nothing, Open Library answers, and "trouble" says why. */
 async function either(env, first, second) {
   let got = null, bad = null; try { got = await first(); } catch (e) { if (!(e instanceof SourceError)) throw e; bad = e; }
@@ -52,8 +52,34 @@ async function books(env, p, q) {
   }
   return null;
 }
-/* covers come through here so the phone can keep them for later. Only from the two book sources, only pictures, never bigger than 6 MB. */
-const COVERS = { 'assets.hardcover.app': /^\//, 'covers.openlibrary.org': /^\/b\/id\// };
+async function movies(env, p, q) {
+  if (p === 'look') {
+    const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 2) return json({ error: 'Type at least 2 letters.' }, 400);
+    const [l, series] = await Promise.all([tmdb.look(env, s), tmdb.findSeries(env, s).catch(e => { if (!(e instanceof SourceError)) throw e; return []; })]), name = x => x.name.replace(/ collection$/i, ''), same = x => norm(name(x)) === norm(s);
+    return json({ from: 'TMDB', books: l, series: series.sort((a, b) => same(b) - same(a)).slice(0, 5).map(x => ({ id: 'tm' + x.id, name: name(x), by: '' })) });
+  }
+  if (p === 'books') return json({ books: await tmdb.details(env, (q.get('ids') || '').split(',')) });
+  if (p === 'list') {   // offer: movies that might belong too, for the person to decide
+    const id = +(q.get('id') || '').replace(/^tm/, ''); if (!(id > 0)) return json({ error: 'No such series.' }, 400); const f = await tmdb.full(env, id), { name } = await tmdb.coll(env, id); if (!f.items.length) return json({ id: 'tm' + id, items: [], offer: [] });
+    const near = await tmdb.near(env, name, f.items).catch(e => { if (!(e instanceof SourceError)) throw e; return []; }), seen = new Set(f.items.map(m => m.id)); return json({ id: 'tm' + id, items: f.items, offer: [...f.offer, ...f.dropped, ...near].filter(m => !seen.has(m.id) && seen.add(m.id)).slice(0, 20) });
+  }
+  if (p === 'match') {
+    let l; try { l = JSON.parse(q.get('l')); } catch (e) {} if (!Array.isArray(l) || !l.length || l.length > 20) return json({ error: 'That list could not be read.' }, 400);
+    return json({ list: await tmdb.match(env, l.map(x => ({ t: String((x && x.t) || '').trim().slice(0, 200), y: x && x.y > 1870 && x.y < 2200 ? Math.round(x.y) : null }))) });
+  }
+  if (p === 'watch') { const id = +(q.get('id') || '').replace(/^tm/, ''); return id > 0 ? json(await tmdb.watch(env, id)) : json({ error: 'No such movie.' }, 400); }
+  return null;
+}
+/* are real movie lookups healthy? Fixed titles, marked by this code. Only counts come out, never TMDB's information, which must not reach an AI */
+async function movieCheck(env) {
+  const n = (l, f) => l.filter(f).length, l = await tmdb.look(env, 'The Hunger Games', true), y = await tmdb.look(env, 'Dune 1984', true), s = (await tmdb.findSeries(env, 'The Hunger Games', true)).filter(x => /^the hunger games collection$/i.test(x.name)), f = s[0] ? await (await movies(env, 'list', new URLSearchParams({ id: 'tm' + s[0].id }))).json() : { items: [], offer: [] }, w = await tmdb.watch(env, 603, true);
+  const m = await tmdb.match(env, [{ t: 'Elf', y: 2003 }, { t: 'The Lion King', y: 1994 }, { t: 'The Lion King', y: 2019 }, { t: 'No Such Movie Qqzz', y: 2001 }]), pic = l.find(x => x.cover), c = pic ? await cover(new URL('https://x/cover?u=' + encodeURIComponent(pic.cover))) : { status: 0 }, logo = await tmdbLogo();
+  return { found: l.length, year: n(l, x => x.year), director: n(l, x => x.by), length: n(l, x => x.mins), rated: n(l, x => x.cert), ratedCanada: n(l, x => x.land === 'CA'), tagged: n(l, x => x.tags.length), about: n(l, x => x.desc), inSeries: n(l, x => x.series.length), firstByYear: !!y[0] && y[0].year === 1984, series: s.length, list: f.items.length, offered: f.offer.length, stream: w.stream.length, rent: w.rent.length, buy: w.buy.length, watchLink: !!w.link, matched: m.map(x => +!!x).join(''), remakesApart: !!(m[1] && m[2] && m[1].id !== m[2].id), cover: c.status, logo: logo.status };
+}
+/* TMDB's own logo file, which their terms ask us to show in About */
+async function tmdbLogo() { try { const r = await fetch('https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg', { signal: AbortSignal.timeout(15000), cf: { cacheEverything: true, cacheTtl: 2592000 } }); if (r.ok && /svg/.test(r.headers.get('Content-Type') || '')) return res(await r.text(), 'image/svg+xml', { 'Cache-Control': 'public, max-age=2592000', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" }); } catch (e) {} return res('No picture', 'text/plain', {}, 502); }
+/* covers come through here so the phone can keep them for later. Only from our sources, only pictures, never bigger than 6 MB. */
+const COVERS = { 'assets.hardcover.app': /^\//, 'covers.openlibrary.org': /^\/b\/id\//, 'image.tmdb.org': /^\/t\/p\/w\d+\/[\w.-]+$/ };
 async function cover(url) {
   let u; try { u = new URL(url.searchParams.get('u')); } catch (e) { return res('Not found', 'text/plain', {}, 404); }
   if (u.protocol !== 'https:' || u.port || !Object.hasOwn(COVERS, u.hostname) || !COVERS[u.hostname].test(u.pathname)) return res('Not found', 'text/plain', {}, 404);
@@ -66,7 +92,7 @@ async function cover(url) {
 export const isbnOk = c => (/^97[89]\d{10}$/.test(c) ? [...c].reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0 : /^\d{9}[\dX]$/.test(c) ? [...c].reduce((s, d, i) => s + (d === 'X' ? 10 : +d) * (10 - i), 0) % 11 === 0 : false);
 async function api(request, env, p, url) {
   const q = url.searchParams, side = q.get('side') === 'movies' ? 'movies' : 'books', src = side === 'books' ? hardcover : tmdb;
-  if (side === 'books') { const r = await books(env, p, p === 'match' && request.method === 'POST' ? new URLSearchParams({ l: (await request.text()).slice(0, 60000), hard: q.get('hard') || '' }) : q); if (r) return r; }
+  { const r = await (side === 'books' ? books : movies)(env, p, p === 'match' && request.method === 'POST' ? new URLSearchParams({ l: (await request.text()).slice(0, 60000), hard: q.get('hard') || '' }) : q); if (r) return r; }
   if (p === 'state') {
     const [rows, st] = [(await env.DB.prepare('SELECT id, verdict, v, at, ver FROM checks').all()).results, (await env.DB.prepare('SELECT * FROM srcstate').all()).results], by = new Map(rows.map(r => [r.id, r])), about = s => { const x = st.find(y => y.src === s) || {}; return { ok: x.okat || null, err: x.err || null, daily: x.daily || null }; };
     return json({ sources: [{ name: 'Hardcover', side: 'books', key: !!env.HARDCOVER_KEY, ...about('hardcover') }, { name: 'Open Library', side: 'books', key: true, email: !!env.CONTACT_EMAIL, ...about('openlibrary') }, { name: 'TMDB', side: 'movies', key: !!env.TMDB_KEY, ...about('tmdb') }, { name: 'Wikidata', side: 'movies', key: true, ...about('wikidata') }],
@@ -97,10 +123,10 @@ async function loadApp(db) {
   try { const b = JSON.parse(rows.map(r => r.d).join('')); b.ver = cur.ver; appCache = b; bin.clear(); } catch (e) {}
   return appCache;
 }
-/* a question left in the database (appmeta "ask", such as look?q=dune) is answered there once, so a release can be checked with real lookups. Books only, never TMDB. */
+/* a question left in the database (appmeta "ask", such as look?q=dune) is answered there once, so a release can be checked with real lookups. Books only, never TMDB: for movies, "moviecheck" gives counts and nothing else. */
 async function answer(env) {
   const a = await env.DB.prepare("DELETE FROM appmeta WHERE k = 'ask' RETURNING v").first(); if (!a) return; const url = new URL('https://x/' + a.v), p = url.pathname.slice(1); let out;
-  try { if (p === 'cover') { const r = await cover(url); out = r.status + ' ' + r.headers.get('Content-Type') + ' ' + (await r.arrayBuffer()).byteLength; } else { const r = await books(env, p, url.searchParams); out = r ? await r.text() : 'no such question'; } } catch (e) { out = 'error ' + (e && e.message); }
+  try { if (p === 'moviecheck') out = JSON.stringify(await movieCheck(env)); else if (p === 'cover') { const r = await cover(url); out = r.status + ' ' + r.headers.get('Content-Type') + ' ' + (await r.arrayBuffer()).byteLength; } else { const r = await books(env, p, url.searchParams); out = r ? await r.text() : 'no such question'; } } catch (e) { out = 'error ' + (e && e.message); }
   await env.DB.prepare("INSERT OR REPLACE INTO appmeta (k, v) VALUES ('answer', ?1)").bind(JSON.stringify({ q: a.v, at: Date.now(), out })).run();
 }
 const bytes = (k, b64) => { if (!bin.has(k)) bin.set(k, Uint8Array.from(atob(b64), c => c.charCodeAt(0))); return bin.get(k); };
@@ -113,10 +139,11 @@ export default {
       try {
         const boss = await allowed(env, request), a = await accounts(env, request, p.slice(5), url, { boss, sign: t => sign(env, t) }); if (a) return a.o.key || (p === '/api/sync' && a.status === 200) ? withCover(env, request, json(a.o, a.status)) : json(a.o, a.status);
         /* a signed-in phone may look things up. The proof page's own questions still need the site password */
-        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'match', 'isbns', 'state'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
+        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'match', 'isbns', 'watch', 'state'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
         return await withCover(env, request, await api(request, env, q, url)); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
     }
     if (p === '/cover') return await coverOk(env, request) ? cover(url) : res('Sign in first', 'text/plain', {}, 401);
+    if (p === '/tmdb.svg') return tmdbLogo();
     const app = await loadApp(env.DB);
     if (p === '/api/health') { const g = await env.DB.prepare("SELECT v FROM appmeta WHERE k = 'ghlast'").first(); return json({ ok: !!app, app: APP_KIND, build: app ? app.build : null, label: app ? app.label : null, loader: LOADER, updater: g ? JSON.parse(g.v) : null }); }
     if (!app) return res('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:-apple-system,sans-serif;text-align:center;padding:60px 20px;background:#f7f0df;color:#1f2a22"><h2>SagaPulse</h2><p>Almost ready. The first version has not been installed yet.</p>', 'text/html; charset=utf-8');

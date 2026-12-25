@@ -15,6 +15,7 @@ function openStore(who) {
     put: (s, l) => safe(s, 'readwrite', o => { for (const x of l) o.put(x); }),
     /* mine is joined with what is stored, never written over it: the app may be open twice */
     join: l => safe('mine', 'readwrite', o => { for (const x of l) { if (x.id[0] === '~') { o.put(x); continue; } const q = o.get(x.id); q.onsuccess = () => o.put(q.result ? merge(q.result, x) : x); } }),
+    del: (s, l) => safe(s, 'readwrite', o => { for (const k of l) o.delete(k); }),
     clear: s => safe(s, 'readwrite', o => { o.clear(); }),
     close: async () => { if (p) (await p.catch(() => ({ close() {} }))).close(); p = null; },
     drop: async () => { if (p) (await p.catch(() => ({ close() {} }))).close(); p = null; return new Promise(ok => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => ok(); }); }
