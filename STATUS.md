@@ -1,17 +1,26 @@
 # Status
 
-**Stage 6 is built: welcome card, Help, credits, Report a problem. Both sites are on v0.9. Dec 24 2026 (Winnipeg).**
+**Stage 7 is built: New in your series, Find at my library (v1.0). Both sites are on v1.0. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224i (Books and Movies v0.9) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224j (Books and Movies v1.0) | Settings, Version |
 | Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224i (Books and Movies v0.9), the same files as the test site | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224j (Books and Movies v1.0), the same files as the test site | Settings, Version |
 | Live site server | loader s9, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Stage 7: what works
+- New in your series, on Home: books and movies of the owner's series that came out in the last 60 days, and ones announced since the last lookup. A number on the Home tab, a dot on the other side's button. ✕ puts one away on every phone, with Undo. No emails.
+- Something out shows on its own day with no lookup. A new announcement can take up to two weeks, because lists are looked up weekly on the phone and kept a week on the server.
+- Books with only a year, or a January 1 date, are never called out now, because the day is not known.
+- Find at my library, on every book: opens the Winnipeg Public Library catalogue searching for the title and author. The app never sees a card number or PIN.
+- No server change: both sites stay on loader s9.
+- Tested: every suite, every new screen at all sizes, light and dark, up to Largest text.
+- Not tested: the library's results page itself. Its site turns away automated visitors. The address has the same form as a catalogue search link published with an episode of the Time to Read podcast. Not tested on a real iPhone either.
 
 ## Stage 6: what works
 - Welcome card for somebody new: how to put the app on the Home Screen (iPhone, Android, computer), then four steps to get started. Never shown to anyone who is signed in or has a library. Help can show it again.
@@ -86,7 +95,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 ## Waiting on the owner
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
-- Try v0.9 on the test site.
+- Tap Find at my library on one book to check that the library's results page lists it.
 - Try a real Goodreads or Letterboxd file.
 
 ## Decided
@@ -97,5 +106,5 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Next build sp-<date>a (or j on Dec 24), loader s10, updater u5.
-- Only if asked: new-release alerts, achievements, a shared family shelf, a daily check of problem reports.
+- Next build sp-<date>a (or k on Dec 24), loader s10, updater u5.
+- Only if asked: achievements, a shared family shelf, a daily check of problem reports.
