@@ -1,6 +1,6 @@
 # Status
 
-**Stage 9, the family shelf (v1.2, sp-20261224l, loader s10), is on both sites. Every item in the owner's brief is now built. Next, picked by the owner: Stage 10, Borrow, don't buy (see when someone in the family already owns a book). Dec 24 2026 (Winnipeg).**
+**Stage 10, Borrow, don't buy (v1.3, sp-20261225a, loader s11), is built and tested and waits for the owner's yes to go on the test site. Both sites are on v1.2 (sp-20261224l, loader s10). Dec 25 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
@@ -13,9 +13,17 @@
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
 
+## Stage 10: Borrow, don't buy (v1.3)
+- A new switch on the family shelf, Books side: Owned books. Off until a person, or a child's parent, turns it on. It shares the books marked I own it, and whether each is paper, ebook or audio. Never who one is lent to, and never a title kept off the family shelf.
+- A book's page and Do I own this? (typing or scanning) then say "Sam owns it on paper. Ask before you buy." Another edition, or a book typed in by hand, is matched too.
+- It never claims nobody owns a book, only that nobody is sharing a copy. With no signal it says it could not check.
+- Nothing shows while nobody in the family shares what they own. Nothing of someone else's is saved on the phone. A list turned off can still show for up to a minute on a phone that has the app open.
+- Books only. Movies on disc could get the same if asked.
+- Tested: every suite, every new screen at all sizes, light and dark, up to Largest text, and 150 random libraries where the server and the app must agree. Not tested: a real iPhone, two real people sharing.
+
 ## Stage 9: the family shelf (v1.2)
 - Each person turns on, list by list, what the family may see: Reading, Want to Read, Read, Want to Watch, Watched. Everything is off at first. A parent chooses for a child; a phone kept to a child's library can look but not change it.
-- Others see title, author, year, cover and which shared list it is on. Never ratings, notes, dates, tags, owning, lending or Didn't Finish. "Everyone" is everyone on the family list, children too.
+- Others see title, author, year, cover and which shared list it is on. Never ratings, notes, dates, tags, lending or Didn't Finish, and owning only through its own switch (Stage 10). "Everyone" is everyone on the family list, children too.
 - Keep it off the family shelf, on every book and movie, hides one title. It stays hidden after removing and adding it again, and after going back to an old copy.
 - See it as the family does shows a person their own shelf through others' eyes. + puts someone's title on your own want list.
 - The server decides, and nothing of someone else's is saved on the phone, so turning a list off works the next time it is opened (a shelf already open can stay up to a minute, or until it is used again). It needs a signal.
@@ -123,7 +131,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Stage 10, Borrow, don't buy. What a person owns is private today, so it needs its own sharing switch that starts off.
+- After the owner's yes: put server loader s11 on the test Worker, then merge, then check the test site. The live site needs a separate yes.
 - When a page needs new server files, upload those to a site before its page is installed.
-- Next names: build sp-<date>a (or m on Dec 24), loader s11, updater u5.
+- Next names: build sp-<date>a (or b on Dec 25), loader s12, updater u5.
 - Only if asked: a daily check of problem reports.

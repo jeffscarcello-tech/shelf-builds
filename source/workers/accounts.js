@@ -138,14 +138,16 @@ async function sync(env, u, b) {
 
 /* ---------- the family shelf ----------
    Off until a person, or a child's parent, turns a list on. A row in "shares" means on. What goes out: number, title, author and year of the titles in the
-   lists that are on, and which of those lists each one is in. Never ratings, notes, dates, tags, owning, lending, "didn't finish", or a title kept private. */
+   lists that are on, and which of those lists each one is in. Owned books are a list of their own, off until turned on like the rest, and also say paper,
+   ebook or audio. Never ratings, notes, dates, tags, lending, "didn't finish", or a title kept private. */
 const NO = "('null', '0', '\"\"', 'false')", quoted = l => l.map(x => `'${x}'`).join(', '), pick = f => `MAX(CASE WHEN f = '${f}' THEN v END)`;
 /* the same rules as view() and gone() in lib.js, worked out inside the database so that private things are never even read out of it */
-const SHELF = `WITH r AS (SELECT id, ${pick('title')} AS title, ${pick('by')} AS maker, ${pick('year')} AS year, ${pick('added')} AS added, ${pick('status')} AS status, ${pick('priv')} AS priv, ${pick('del')} AS del, MAX(CASE WHEN f = 'del' THEN t END) AS delt, MAX(CASE WHEN f IN (${quoted(OWN)}) AND v NOT IN ${NO} THEN t END) AS ownt
+const SHELF = `WITH r AS (SELECT id, ${pick('title')} AS title, ${pick('by')} AS maker, ${pick('year')} AS year, ${pick('added')} AS added, ${pick('status')} AS status, ${pick('priv')} AS priv, ${pick('owned')} AS owned, ${pick('format')} AS fmt, ${pick('del')} AS del, MAX(CASE WHEN f = 'del' THEN t END) AS delt, MAX(CASE WHEN f IN (${quoted(OWN)}) AND v NOT IN ${NO} THEN t END) AS ownt
     FROM fields WHERE pid = ?1 AND id >= 'i:' || ?2 || ':' AND id < 'i:' || ?2 || ';' AND f IN (${quoted(['title', 'by', 'year', 'added', 'priv', 'del', ...OWN])}) GROUP BY id),
   p AS (SELECT DISTINCT json_extract(item, '$') AS item FROM (SELECT ${pick('item')} AS item, ${pick('at')} AS at, ${pick('del')} AS del FROM fields WHERE pid = ?1 AND id >= 'p:i:' || ?2 || ':' AND id < 'p:i:' || ?2 || ';' AND f IN ('item', 'at', 'del') GROUP BY id) WHERE COALESCE(at, 'null') NOT IN ${NO} AND COALESCE(del, 'null') IN ${NO}),
-  o AS (SELECT r.*, (?3 AND COALESCE(status, '') = '"now"') AS n, (?4 AND COALESCE(status, '') = '"want"') AS w, (?5 AND p.item IS NOT NULL) AS d FROM r LEFT JOIN p ON p.item = r.id)
-  SELECT id, title, maker, year, n, w, d FROM o WHERE (n OR w OR d) AND COALESCE(added, 'null') NOT IN ${NO} AND COALESCE(priv, 'null') IN ${NO} AND (COALESCE(del, 'null') IN ${NO} OR COALESCE(ownt > delt, 0)) ORDER BY CAST(added AS REAL) DESC, id LIMIT 5000`;
+  o AS (SELECT r.*, (?3 AND COALESCE(status, '') = '"now"') AS n, (?4 AND COALESCE(status, '') = '"want"') AS w, (?5 AND p.item IS NOT NULL) AS d, (?6 AND COALESCE(owned, 'null') NOT IN ${NO}) AS h FROM r LEFT JOIN p ON p.item = r.id)
+  SELECT id, title, maker, year, n, w, d, h, CASE WHEN h THEN fmt END AS fmt FROM o WHERE (n OR w OR d OR h) AND COALESCE(added, 'null') NOT IN ${NO} AND COALESCE(priv, 'null') IN ${NO} AND (COALESCE(del, 'null') IN ${NO} OR COALESCE(ownt > delt, 0)) ORDER BY CAST(added AS REAL) DESC, id LIMIT 5000`;
+const shown = (side, r) => { const fmt = JSON.parse(r.fmt || 'null'); return { ref: r.id.slice(side.length + 3), title: String(JSON.parse(r.title || '""') || ''), by: String(JSON.parse(r.maker || '""') || ''), year: JSON.parse(r.year || 'null') || null, in: [r.n && 'now', r.w && 'want', r.d && 'done', r.h && 'own'].filter(Boolean), ...(fmt ? { format: String(fmt) } : {}) }; };
 async function family(env, u, q, b, post) {
   if (post) {
     if (u.only) return no('A parent chooses what is shared from this library.', 403); const p = await mine(env, u, b.pid); if (!p || !SHARES.includes(b.k) || typeof b.on !== 'boolean') return no('That could not be changed.', 404);
@@ -153,8 +155,12 @@ async function family(env, u, q, b, post) {
   } else if (q.get('pid')) {
     /* somebody who shares nothing gets the same answer as somebody who does not exist */
     const pid = q.get('pid'), side = q.get('side') === 'movies' ? 'movies' : 'books', l = (await env.DB.prepare('SELECT p.name, s.k FROM people p JOIN users u ON u.id = p.uid AND u.stopped = 0 JOIN shares s ON s.pid = p.id WHERE p.id = ?1').bind(pid).all()).results; if (!l.length) return no('Nothing is shared here any more.', 404);
-    const has = k => (l.some(x => x.k === side + ':' + k) ? 1 : 0), on = SHARES.filter(k => l.some(x => x.k === k)), rows = on.some(k => k.startsWith(side)) ? (await env.DB.prepare(SHELF).bind(pid, side, has('now'), has('want'), has('done')).all()).results : [];
-    return J({ name: l[0].name, on, items: rows.map(r => ({ ref: r.id.slice(side.length + 3), title: String(JSON.parse(r.title || '""') || ''), by: String(JSON.parse(r.maker || '""') || ''), year: JSON.parse(r.year || 'null') || null, in: [r.n && 'now', r.w && 'want', r.d && 'done'].filter(Boolean) })) });
+    const has = k => (l.some(x => x.k === side + ':' + k) ? 1 : 0), on = SHARES.filter(k => l.some(x => x.k === k)), rows = on.some(k => k.startsWith(side)) ? (await env.DB.prepare(SHELF).bind(pid, side, has('now'), has('want'), has('done'), has('own')).all()).results : [];
+    return J({ name: l[0].name, on, items: rows.map(r => shown(side, r)) });
+  } else if (q.get('own')) {
+    /* Borrow, don't buy: the owned books of everyone who shares that list, and nothing about their other lists */
+    const l = (await env.DB.prepare("SELECT p.id, p.name FROM people p JOIN users u ON u.id = p.uid AND u.stopped = 0 JOIN shares s ON s.pid = p.id AND s.k = 'books:own' ORDER BY p.name COLLATE NOCASE, p.created, p.id").all()).results, r = l.length ? await env.DB.batch(l.map(p => env.DB.prepare(SHELF).bind(p.id, 'books', 0, 0, 0, 1))) : [];
+    return J({ owners: l.map((p, i) => ({ id: p.id, name: p.name, items: r[i].results.map(x => shown('books', x)) })) });
   }
   const all = (await env.DB.prepare('SELECT p.id, p.name, p.kid, p.uid, s.k FROM people p JOIN users u ON u.id = p.uid AND u.stopped = 0 JOIN shares s ON s.pid = p.id ORDER BY p.name COLLATE NOCASE, p.created, p.id').all()).results, by = new Map();
   for (const x of all) { if (!by.has(x.id)) by.set(x.id, { id: x.id, name: x.name, kid: !!x.kid, on: [] }); by.get(x.id).on.push(x.k); } return J({ people: [...by.values()], can: !u.only });
