@@ -1,13 +1,13 @@
 # Status
 
-**Stage 7 is built: New in your series, Find at my library (v1.0). It goes on the test site first. The live site is on v0.9. Dec 24 2026 (Winnipeg).**
+**Stage 7 is built: New in your series, Find at my library (v1.0). Both sites are on v1.0. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224j (Books and Movies v1.0), once this is on main | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224j (Books and Movies v1.0) | Settings, Version |
 | Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224i (Books and Movies v0.9) | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224j (Books and Movies v1.0), the same files as the test site | Settings, Version |
 | Live site server | loader s9, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
@@ -95,7 +95,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 ## Waiting on the owner
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
-- Say yes to v1.0 on the test site, then tap Find at my library on one book to check the results page. Then say yes to the live site.
+- Tap Find at my library on one book to check that the library's results page lists it.
 - Try a real Goodreads or Letterboxd file.
 
 ## Decided
@@ -106,5 +106,5 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- After the owner's yes: copy `test/` to `live/`, unchanged. Next build sp-<date>a (or k on Dec 24), loader s10, updater u5.
+- Next build sp-<date>a (or k on Dec 24), loader s10, updater u5.
 - Only if asked: achievements, a shared family shelf, a daily check of problem reports.
