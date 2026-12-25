@@ -1,19 +1,19 @@
 # Status
 
-**Stage 9 is built and tested, not installed: the family shelf (v1.2, sp-20261224l, loader s10). It waits for the owner's yes. Dec 24 2026 (Winnipeg).**
+**Stage 9, the family shelf (v1.2, sp-20261224l, loader s10), is on the test site. The live site stays on v1.1 until the owner's yes. Every item in the owner's brief is now built. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224k (Books and Movies v1.1) | Settings, Version |
-| Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224k (Books and Movies v1.1), the same files as the test site | Settings, Version |
-| Live site server | loader s9, the same files as the test site | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261224l (Books and Movies v1.2) | Settings, Version |
+| Test site server | loader s10 | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224k (Books and Movies v1.1) | Settings, Version |
+| Live site server | loader s9; s10 must go on before v1.2 does | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
 
-## Stage 9: the family shelf (v1.2, not on a site yet)
+## Stage 9: the family shelf (v1.2, test site only)
 - Each person turns on, list by list, what the family may see: Reading, Want to Read, Read, Want to Watch, Watched. Everything is off at first. A parent chooses for a child; a phone kept to a child's library can look but not change it.
 - Others see title, author, year, cover and which shared list it is on. Never ratings, notes, dates, tags, owning, lending or Didn't Finish. "Everyone" is everyone on the family list, children too.
 - Keep it off the family shelf, on every book and movie, hides one title. It stays hidden after removing and adding it again, and after going back to an old copy.
@@ -111,7 +111,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- A yes to put v1.2 on the test site, the live site, or both.
+- Try the family shelf on the test site, then a yes to put v1.2 on the live site.
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
 - Try a real Goodreads or Letterboxd file.
@@ -124,6 +124,6 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- To install v1.2: upload loader s10 to the Worker first (the new page needs it, the old page works with it), then merge. `live/` still holds v1.1; copy `test/` there only after a yes for the live site.
+- To put v1.2 on the live site, after a yes: upload loader s10 to the Worker `sagapulse` first (the new page needs it, the old page works with it), then copy `test/` to `live/` and merge.
 - After that: build sp-<date>a (or m on Dec 24), loader s11, updater u5.
 - Only if asked: a daily check of problem reports.
