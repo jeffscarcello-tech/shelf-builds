@@ -1,12 +1,15 @@
 /* SagaPulse rules: plain logic only (no network, no database). Series order and counts, titles, and the tag table. */
 export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[\u2019'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
+/* the same book under two numbers (one typed in by hand, say): the same title and the same last name. null when there is no title */
+export const lastName = by => { const w = norm(String(by || '').split(',')[0]).split(' '); return w[w.length - 1] || ''; }, bookKey = (title, by) => { const n = norm(title); return n ? n + '|' + lastName(by) : null; };
+
 /* what a saved record and a field may be called: checked by the server on the way in, and by the app when it opens a copy */
 export const ID_OK = /^(i|p:i|s|t|g):(books|movies):./, FIELD_OK = /^(?!__proto__$)[^\u0000-\u001f]{1,200}$/;
 /* changes to an item that bring it back when they were made after it was taken out of the library */
 export const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start', 'lent'];
 /* the lists a person can put on the family shelf. Nothing else can be shared */
-export const SHARES = ['books:now', 'books:want', 'books:done', 'movies:want', 'movies:done'];
+export const SHARES = ['books:now', 'books:want', 'books:done', 'books:own', 'movies:want', 'movies:done'];
 
 /* a book number as its 13 digits, or null when a digit is wrong. Old 10-character numbers are turned into the 13-digit one */
 export function isbn13(c) {

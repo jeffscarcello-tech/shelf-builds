@@ -8,13 +8,12 @@
      g:<side>:<year>      my goal for a year: { n }.
      g:<side>:badges      badges I earned: { "won:<badge id>": the day, or 1 when the day is not known } (badges.js).
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
-import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, OWN, certLevel } from './workers/rules.js';
+import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, OWN, certLevel, lastName, bookKey } from './workers/rules.js';
 export const SIDES = {
   books: { name: 'Books', one: 'book', many: 'books', did: 'read', status: { want: 'Want to Read', now: 'Reading', done: 'Read', quit: "Didn't Finish" }, order: ['now', 'want', 'done', 'quit'], again: 'Read again', by: 'Author', fmt: { paper: 'Paper', ebook: 'Ebook', audio: 'Audio' } },
   movies: { name: 'Movies', one: 'movie', many: 'movies', did: 'watched', status: { want: 'Want to Watch', done: 'Watched', quit: "Didn't Finish" }, order: ['want', 'done', 'quit'], again: 'Watched again', by: 'Director', fmt: { disc: 'Disc', digital: 'Digital' } }
 };
 export const tagKey = s => String(s == null ? '' : s).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-const last = by => { const w = norm(String(by || '').split(',')[0]).split(' '); return w[w.length - 1] || ''; };
 const eq = (a, b) => a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 const wins = (v, t, r, k) => !(k in r.t) || t > r.t[k] || (t === r.t[k] && JSON.stringify(v ?? null) > JSON.stringify(r.v[k] ?? null));
 /* taken out of the library. A change made on another phone after that (a rating, a note, a status) brings it back, so nobody's work is lost */
@@ -46,7 +45,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     return () => act(() => { for (const [id, k, old, v] of [...mine].reverse()) if (eq(recs.get(id).v[k] ?? null, v)) put(id, { [k]: old }); });
   }
   /* ---------- lookup tables, rebuilt only after a change ---------- */
-  const nameKey = (side, title, by, year) => { const n = norm(title); return n ? n + '|' + (side === 'books' ? last(by) : year || '') : null; };
+  const nameKey = (side, title, by, year) => { if (side === 'books') return bookKey(title, by); const n = norm(title); return n ? n + '|' + (year || '') : null; };
   function idx() {
     if (made && made.ver === ver) return made; const m = made = { ver, plays: new Map(), books: new Map(), movies: new Map(), names: { books: new Map(), movies: new Map() }, series: { books: [], movies: [] } };
     for (const r of recs.values()) if (r.id[0] === 'p' && r.v.at && !r.v.del) { if (!m.plays.has(r.v.item)) m.plays.set(r.v.item, []); m.plays.get(r.v.item).push({ id: r.id, date: r.v.date || '', at: r.v.at, who: r.v.with || '' }); }
@@ -163,7 +162,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   function putAway(side, list) { const all = allSeries(side); for (const x of list) for (const s of all) for (const e of [...s.main, ...s.extras, ...s.coming]) if (e.id === x.e.id || (e.item && x.e.item && e.item.id === x.e.item.id)) sput(side, s.id, { ['seen:' + e.id]: x.kind === 'out' ? 2 : 1 }); }
   /* ---------- the library list ---------- */
   const has = (it, s) => (s === 'done' ? it.done : s === 'own' ? it.owned : s === 'lent' ? !!it.lent : it.status === s);
-  const SORT = { added: (a, b) => b.added - a.added, title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => last(a.by).localeCompare(last(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
+  const SORT = { added: (a, b) => b.added - a.added, title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => lastName(a.by).localeCompare(lastName(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
   function list(side, { q = '', status = '', tags: want = [], sort = 'added' } = {}) { const w = norm(q).split(' ').filter(Boolean); return all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k)) && (!w.length || (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by)))).sort((a, b) => SORT[sort](a, b) || b.added - a.added); }
   /* ---------- outside data ---------- */
   function setOut(k, x) { out.set(k, x); ver++; saveOut([[k, x]]); }
