@@ -3,7 +3,7 @@
      s is the time of the copy the server has. A field is waiting to be sent while t and s differ. Suggestions carry time 1, so anything a person did beats them.
      i:<side>:<ref>       a book or movie in the library. Tags are fields too: "tag:<key>" is 1 when on, 0 when I took it off.
      p:<item id>:<n>      one time it was read or watched, with a date, or '' when the date is not known, and who I watched it with. n is 1 for the first time.
-     s:<side>:<series id> a series I follow or made. "add:<ref>", "del:<ref>", "pos:<ref>", "main:<ref>", "out:<ref>" and "order" are my changes to it. "rel" puts my order aside for the release order.
+     s:<side>:<series id> a series I follow or made. "add:<ref>", "del:<ref>", "pos:<ref>", "main:<ref>", "out:<ref>" and "order" are my changes to it. "seen:<ref>" is news I put away: 1 announced, 2 out. "rel" puts my order aside for the release order.
      t:<side>:<key>       a tag I made, renamed, merged, hid or deleted.
      g:<side>:<year>      my goal for a year: { n }.
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
@@ -18,6 +18,11 @@ const eq = (a, b) => a === b || (typeof a === 'object' && JSON.stringify(a) === 
 const wins = (v, t, r, k) => !(k in r.t) || t > r.t[k] || (t === r.t[k] && JSON.stringify(v ?? null) > JSON.stringify(r.v[k] ?? null));
 /* taken out of the library. A change made on another phone after that (a rating, a note, a status) brings it back, so nobody's work is lost */
 const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start', 'lent'], gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
+/* the Winnipeg library's catalogue, searching for one book: the title up to its colon or bracket, and the author's last name. Few words, because the catalogue wants every one of them to match */
+export function librarySearch(x) {
+  const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim(), title = String(x.title || ''), short = plain(title.split(/[:(\[]/)[0]) || plain(title);
+  const who = plain(String(x.by || '').split(',')[0]).split(' ').filter(w => !/^(jr|sr|ii|iii|iv)$/i.test(w)).pop() || ''; return 'https://catalogue.winnipeg.ca/client/en_US/default/search/results?qu=' + encodeURIComponent((short + ' ' + who).trim()).replace(/%20/g, '+') + '&te=';
+}
 /* two copies of one record: the newer change wins, field by field. The same answer whichever copy comes first. */
 export function merge(a, b) {
   const r = { id: a.id, v: { ...a.v }, t: { ...a.t }, s: { ...a.s } };
@@ -143,6 +148,17 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   const lastTouch = s => Math.max(0, ...s.main.filter(e => e.item && e.item.done).map(e => e.item.plays[e.item.plays.length - 1].at));
   /* what to read next in each series I have started. A series whose next one is already being read is left out. */
   const nextUp = side => allSeries(side).filter(s => s.next && !s.partial && s.done > 0 && !(s.next.item && s.next.item.status === 'now')).map(s => ({ s, e: s.next, t: lastTouch(s) })).sort((a, b) => b.t - a.t);
+  /* ---------- news: what came out lately in my series, and what was announced. Worked out from the lists, so every phone agrees. Only what I put away is kept ---------- */
+  const FRESH = 60, ago = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10); let nw = {};
+  function news(side) {
+    const d = day(), c = nw[side]; if (c && c.ver === ver && c.d === d) return c.l; const from = ago(d, FRESH), m = new Map(), exact = x => /^\d{4}-\d\d-\d\d$/.test(x || '') && !(side === 'books' && x.endsWith('-01-01'));   // a book dated January 1 mostly means "some time that year"
+    for (const s of allSeries(side)) { if (s.partial) continue; const v = srec(side, s.id).v, born = (out.get(side + ':s:' + s.id) || {}).born || {}, put1 = (e, kind) => { const k = e.item ? e.item.id : e.id; if (!m.has(k)) m.set(k, { s, e, kind, ref: e.item ? e.item.ref : e.id }); };
+      for (const e of [...s.main, ...s.extras]) if (exact(e.date) && e.date >= from && e.date <= d && !(e.item && (e.item.done || ['now', 'quit'].includes(e.item.status))) && !(v['seen:' + e.id] >= 2)) put1(e, 'out');
+      for (const e of s.coming) if (born[e.id] > now() - FRESH * 864e5 && !e.item && !v['seen:' + e.id]) put1(e, 'soon'); }
+    const l = [...m.values()].sort((a, b) => (a.kind !== b.kind ? (a.kind === 'out' ? -1 : 1) : a.kind === 'out' ? b.e.date.localeCompare(a.e.date) : (a.e.date || '9999').localeCompare(b.e.date || '9999'))); nw[side] = { ver, d, l }; return l;
+  }
+  /* put away in every series it is in. Something announced still shows again on the day it comes out */
+  function putAway(side, list) { const all = allSeries(side); for (const x of list) for (const s of all) for (const e of [...s.main, ...s.extras, ...s.coming]) if (e.id === x.e.id || (e.item && x.e.item && e.item.id === x.e.item.id)) sput(side, s.id, { ['seen:' + e.id]: x.kind === 'out' ? 2 : 1 }); }
   /* ---------- the library list ---------- */
   const has = (it, s) => (s === 'done' ? it.done : s === 'own' ? it.owned : s === 'lent' ? !!it.lent : it.status === s);
   const SORT = { added: (a, b) => b.added - a.added, title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => last(a.by).localeCompare(last(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
@@ -153,7 +169,11 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     const { was, tags: t, ...x } = d; setOut(side + ':' + d.id, { ...x, at: now() }); if (was) setOut(side + ':' + was, { ...x, at: now() });
     act(() => { for (const ref of [d.id, was]) { const r = ref && recs.get('i:' + side + ':' + ref); if (!r || gone(r)) continue; suggestTags(side, r.id, t); for (const s of d.series || []) if (r.v['in:' + s.id] == null) put(r.id, { ['in:' + s.id]: s.pos ?? '' }, true); } });
   }
-  const learnSeries = (side, sid, items, offer) => setOut(side + ':s:' + sid, { items, ...(offer && offer.length ? { offer } : {}), at: now() });
+  /* born: when something new turned up in a list that was here before. The same book under another number, or another copy of the same place in the series, is not new */
+  function learnSeries(side, sid, items, offer) {
+    const k = side + ':s:' + sid, old = out.get(k), born = {}; if (old) { const had = [...old.items, ...(old.offer || [])], name = e => norm(e.title) + (side === 'movies' ? '|' + (e.year || '') : ''), ids = new Set(had.map(e => e.id)), names = new Set(had.map(name)), pos = new Set(old.items.map(e => e.pos).filter(p => p != null)); for (const e of items) { const t = (old.born || {})[e.id]; if (t) { if (now() - t < FRESH * 864e5) born[e.id] = t; } else if (!ids.has(e.id) && !names.has(name(e)) && !(e.pos != null && pos.has(e.pos))) born[e.id] = now(); } }
+    setOut(k, { items, ...(offer && offer.length ? { offer } : {}), ...(Object.keys(born).length ? { born } : {}), at: now() });
+  }
   function clearOut() { const n = out.size; out.clear(); ver++; saveOut(null); return n; }
   /* for movies also the ones I do not have yet but might be offered tonight, and the ones I put in a series */
   const need = (side, age) => [...new Set([...all(side).map(it => it.ref), ...(side === 'movies' ? [...nextUp(side).map(x => x.e.id), ...idx().series[side].flatMap(s => Object.entries(srec(side, s).v).filter(([k, x]) => x && k.startsWith('add:')).map(([k]) => k.slice(4)))] : [])])].filter(r => /^(hc|tm)/.test(r) && !(now() - ((out.get(side + ':' + r) || {}).at || 0) < age));
@@ -239,7 +259,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   return { unsent, waiting, sent, take, resend, calm, copy, restore, recs, out, put, act, merge: list => { for (const r of list) { recs.set(r.id, recs.has(r.id) ? merge(recs.get(r.id), r) : r); clock = Math.max(clock, ...Object.values(r.t), 0); } ver++; }, touch: () => { ver++; }, get ver() { return ver; },
     get, all, find, add, setStatus, addPlay, remove, tick, list, has, plays, edit: (id, f) => put(id, f),
     tag, tags, tagNamed, newTag, tagItem, renameTag, mergeTag, deleteTag, hideTag, tiles, suggestTags,
-    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, inSeries, nextUp, learnCodes, byCode, needCodes, goal, setGoal, pace, yearOf, years, picks, foundSeries, mineOf, bring, expire, company, sheetRows, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
+    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, inSeries, nextUp, news, putAway, learnCodes, byCode, needCodes, goal, setGoal, pace, yearOf, years, picks, foundSeries, mineOf, bring, expire, company, sheetRows, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
 }
 /* a copy opened on the side, to count what is in it or to pick things out of it */
 export function openCopy(list) { const l = makeLib(); l.merge(list.map(r => ({ id: r.id, v: r.v, t: Object.fromEntries(Object.keys(r.v).map(k => [k, k === 'del' ? 1 : 2])), s: {} }))); return l; }
