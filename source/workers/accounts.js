@@ -1,7 +1,8 @@
 /* SagaPulse accounts: emailed sign-in codes, Face ID (in passkeys.js), one library for each person, keeping phones in step, and dated copies.
    An account is one email address. It has its own person, plus any children added under it. Every library belongs to one person, and every
-   question about a library checks that the person belongs to the account asking. Nobody can look into another account, the owner included. */
-import { ID_OK, FIELD_OK } from './rules.js';
+   question about a library checks that the person belongs to the account asking. Nobody can look into another account, the owner included.
+   The one way to see anything of someone else's is the family shelf, below: only the lists that person turned on, and only titles. */
+import { ID_OK, FIELD_OK, OWN, SHARES } from './rules.js';
 import { PASS_TABLES, faceIn, keys } from './passkeys.js';
 const CODE_MINUTES = 10, CODE_TRIES = 5, MAX_PHONES = 10, MAX_KIDS = 8, IDLE_DAYS = 180, MAILS_A_DAY = 40;   // 40: Cloudflare's allowance (200 emails a day, 3,000 a month) is shared with other apps
 const PUT = 1500, PAGE = 4000, HOUR = 3600000, DAY = 86400000, KEEP = 10;
@@ -23,6 +24,7 @@ export const TABLES = [
   'CREATE INDEX IF NOT EXISTS fields_seq ON fields (pid, seq)',
   'CREATE TABLE IF NOT EXISTS copies (pid TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (pid, at))',
   'CREATE TABLE IF NOT EXISTS copypart (pid TEXT NOT NULL, at INTEGER NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (pid, at, i))',
+  'CREATE TABLE IF NOT EXISTS shares (pid TEXT NOT NULL, k TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (pid, k)) WITHOUT ROWID',
   ...PASS_TABLES
 ];
 /* counts tries in a window, in one step, so a burst cannot slip past. true when there have been too many */
@@ -86,7 +88,7 @@ async function about(env, u) {
 
 /* ---------- the account ---------- */
 const mine = (env, u, pid) => env.DB.prepare('SELECT * FROM people WHERE id = ?1 AND uid = ?2 AND (?3 IS NULL OR id = ?3)').bind(String(pid || ''), u.id, u.only || null).first();
-const wipePerson = (env, pid) => ['fields', 'copies', 'copypart'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE pid = ?1`).bind(pid)).concat(env.DB.prepare('DELETE FROM sessions WHERE only = ?1').bind(pid), env.DB.prepare('DELETE FROM people WHERE id = ?1').bind(pid));
+const wipePerson = (env, pid) => ['shares', 'fields', 'copies', 'copypart'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE pid = ?1`).bind(pid)).concat(env.DB.prepare('DELETE FROM sessions WHERE only = ?1').bind(pid), env.DB.prepare('DELETE FROM people WHERE id = ?1').bind(pid));
 async function account(env, u, op, b, post, url, ua) {
   if (op === '' && !post) return J({ me: await about(env, u) }); if (op === 'out' && post) { await env.DB.prepare('DELETE FROM sessions WHERE th = ?1').bind(u.th).run(); return J({ ok: true }); }
   if (u.only) return no('This phone is kept to one library. Sign out, then in again, to change that.', 403);
@@ -134,6 +136,30 @@ async function sync(env, u, b) {
   return J({ now, gen: p.gen, cur: top, more, got: got.map(x => [x.id, x.f, JSON.parse(x.v), x.t]) });
 }
 
+/* ---------- the family shelf ----------
+   Off until a person, or a child's parent, turns a list on. A row in "shares" means on. What goes out: number, title, author and year of the titles in the
+   lists that are on, and which of those lists each one is in. Never ratings, notes, dates, tags, owning, lending, "didn't finish", or a title kept private. */
+const NO = "('null', '0', '\"\"', 'false')", quoted = l => l.map(x => `'${x}'`).join(', '), pick = f => `MAX(CASE WHEN f = '${f}' THEN v END)`;
+/* the same rules as view() and gone() in lib.js, worked out inside the database so that private things are never even read out of it */
+const SHELF = `WITH r AS (SELECT id, ${pick('title')} AS title, ${pick('by')} AS maker, ${pick('year')} AS year, ${pick('added')} AS added, ${pick('status')} AS status, ${pick('priv')} AS priv, ${pick('del')} AS del, MAX(CASE WHEN f = 'del' THEN t END) AS delt, MAX(CASE WHEN f IN (${quoted(OWN)}) AND v NOT IN ${NO} THEN t END) AS ownt
+    FROM fields WHERE pid = ?1 AND id >= 'i:' || ?2 || ':' AND id < 'i:' || ?2 || ';' AND f IN (${quoted(['title', 'by', 'year', 'added', 'priv', 'del', ...OWN])}) GROUP BY id),
+  p AS (SELECT DISTINCT json_extract(item, '$') AS item FROM (SELECT ${pick('item')} AS item, ${pick('at')} AS at, ${pick('del')} AS del FROM fields WHERE pid = ?1 AND id >= 'p:i:' || ?2 || ':' AND id < 'p:i:' || ?2 || ';' AND f IN ('item', 'at', 'del') GROUP BY id) WHERE COALESCE(at, 'null') NOT IN ${NO} AND COALESCE(del, 'null') IN ${NO}),
+  o AS (SELECT r.*, (?3 AND COALESCE(status, '') = '"now"') AS n, (?4 AND COALESCE(status, '') = '"want"') AS w, (?5 AND p.item IS NOT NULL) AS d FROM r LEFT JOIN p ON p.item = r.id)
+  SELECT id, title, maker, year, n, w, d FROM o WHERE (n OR w OR d) AND COALESCE(added, 'null') NOT IN ${NO} AND COALESCE(priv, 'null') IN ${NO} AND (COALESCE(del, 'null') IN ${NO} OR COALESCE(ownt > delt, 0)) ORDER BY CAST(added AS REAL) DESC, id LIMIT 5000`;
+async function family(env, u, q, b, post) {
+  if (post) {
+    if (u.only) return no('A parent chooses what is shared from this library.', 403); const p = await mine(env, u, b.pid); if (!p || !SHARES.includes(b.k) || typeof b.on !== 'boolean') return no('That could not be changed.', 404);
+    await (b.on ? env.DB.prepare('INSERT OR IGNORE INTO shares (pid, k, at) VALUES (?1, ?2, ?3)').bind(p.id, b.k, Date.now()) : env.DB.prepare('DELETE FROM shares WHERE pid = ?1 AND k = ?2').bind(p.id, b.k)).run();
+  } else if (q.get('pid')) {
+    /* somebody who shares nothing gets the same answer as somebody who does not exist */
+    const pid = q.get('pid'), side = q.get('side') === 'movies' ? 'movies' : 'books', l = (await env.DB.prepare('SELECT p.name, s.k FROM people p JOIN users u ON u.id = p.uid AND u.stopped = 0 JOIN shares s ON s.pid = p.id WHERE p.id = ?1').bind(pid).all()).results; if (!l.length) return no('Nothing is shared here any more.', 404);
+    const has = k => (l.some(x => x.k === side + ':' + k) ? 1 : 0), on = SHARES.filter(k => l.some(x => x.k === k)), rows = on.some(k => k.startsWith(side)) ? (await env.DB.prepare(SHELF).bind(pid, side, has('now'), has('want'), has('done')).all()).results : [];
+    return J({ name: l[0].name, on, items: rows.map(r => ({ ref: r.id.slice(side.length + 3), title: String(JSON.parse(r.title || '""') || ''), by: String(JSON.parse(r.maker || '""') || ''), year: JSON.parse(r.year || 'null') || null, in: [r.n && 'now', r.w && 'want', r.d && 'done'].filter(Boolean) })) });
+  }
+  const all = (await env.DB.prepare('SELECT p.id, p.name, p.kid, p.uid, s.k FROM people p JOIN users u ON u.id = p.uid AND u.stopped = 0 JOIN shares s ON s.pid = p.id ORDER BY p.name COLLATE NOCASE, p.created, p.id').all()).results, by = new Map();
+  for (const x of all) { if (!by.has(x.id)) by.set(x.id, { id: x.id, name: x.name, kid: !!x.kid, on: [] }); by.get(x.id).on.push(x.k); } return J({ people: [...by.values()], can: !u.only });
+}
+
 /* ---------- dated copies of a library ---------- */
 async function copyNow(env, p, kind) {
   const by = new Map(), at = Date.now(); let id = '', f = '';
@@ -157,11 +183,11 @@ export async function daily(env) {
 }
 
 /* every question about accounts and libraries. Gives back { o, status }, or null when it is not one of these. "out" is true when nobody is signed in. */
-export async function accounts(env, request, p, url, o) { return /^(auth|me)(\/|$)|^(sync|copies)$/.test(p) ? await answer(env, request, p, url, o) || no('There is nothing here.', 404) : null; }
+export async function accounts(env, request, p, url, o) { return /^(auth|me)(\/|$)|^(sync|copies|family)$/.test(p) ? await answer(env, request, p, url, o) || no('There is nothing here.', 404) : null; }
 async function answer(env, request, p, url, { boss, sign }) {
-  const post = request.method === 'POST', kind = /^(auth|me)(?:\/(\w+))?$|^(sync|copies)$/.exec(p); if (!kind) return null; let b = {};
+  const post = request.method === 'POST', kind = /^(auth|me)(?:\/(\w+))?$|^(sync|copies|family)$/.exec(p); if (!kind) return null; let b = {};
   if (post) { const t = await request.text(); if (t.length > 3e6) return no('That is too much at once.', 413); try { b = JSON.parse(t || '{}') || {}; } catch (e) { return no('That could not be read.'); } }
   if (kind[1] === 'auth') { if (!post) return null; const ip = request.headers.get('CF-Connecting-IP') || 'x', ua = request.headers.get('User-Agent') || ''; if (/^pk(start|finish)$/.test(kind[2])) { const f = await faceIn(env, kind[2], b, url, ip); return f.r || newPhone(env, f.uid, ua); } return kind[2] === 'start' ? start(env, b, ip, boss, sign) : kind[2] === 'verify' ? verify(env, b, ip, ua, sign) : null; }
   const u = await who(env, request); if (!u) return no('Please sign in again.', 401, { out: true });
-  if (kind[1] === 'me') return account(env, u, kind[2] || '', b, post, url, request.headers.get('User-Agent') || ''); if (kind[3] === 'copies') return copies(env, u, url.searchParams, b, post); return post ? sync(env, u, b) : null;
+  if (kind[1] === 'me') return account(env, u, kind[2] || '', b, post, url, request.headers.get('User-Agent') || ''); if (kind[3] === 'copies') return copies(env, u, url.searchParams, b, post); if (kind[3] === 'family') return family(env, u, url.searchParams, b, post); return post ? sync(env, u, b) : null;
 }

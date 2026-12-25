@@ -68,18 +68,21 @@ const ex = makeExtras({ $, esc, plural, nice, toast, sheet, shut, btn, seg, text
 /* ---------- badges (badges.js) ---------- */
 const bdg = makeBadges({ esc, nice, btn, lst, text, get side() { return side; }, lib });
 
+/* ---------- the family shelf (family.js) ---------- */
+const fam = makeFamily({ $, esc, plural, toast, btn, seg, text, lst, cover, sub, empty, open: (...a) => open(...a), draw: () => draw(), refresh: () => refresh(), act: (...a) => act(...a), api: (...a) => api(...a), keep: (...a) => keep(...a), peek, info, page: () => page, Trouble, acc, S, get side() { return side; }, lib });
+
 /* ---------- welcome card, Help, About, Report a problem (help.js) ---------- */
 const hlp = makeHelp({ $, esc, mem, btn, toast, sheet, shut, plural, empty, api: (...a) => api(...a), acc, BUILD, LABEL, after: () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); }, get side() { return side; }, get lib() { return lib; } });
 
 /* ---------- pages ---------- */
 const PAGES = {
   home() {
-    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side), note = acc.banner(); if (!all.length && !lib.allSeries(side).length) return acc.loading() || note + empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }) + btn('datap', film() ? 'Bring my movies from Letterboxd' : 'Bring my books from Goodreads'));
+    const now = lib.list(side, { status: 'now' }), next = lib.nextUp(side), all = lib.all(side), note = acc.banner(); if (!all.length && !lib.allSeries(side).length) return acc.loading() || note + empty('Your library is empty', `Add a ${S().one} you have ${S().did}, or a whole series, and tick off the ones you have done.`, btn('tab', `Add your first ${S().one}`, { c: 'pri', v: 'add' }) + btn('datap', film() ? 'Bring my movies from Letterboxd' : 'Bring my books from Goodreads')) + fam.home();
     let h = note; const nws = lib.news(side); if (nws.length) h += `<section class="card"><h2>New in your series</h2>${lst(nws.slice(0, 12).map(({ s, e, kind, ref }) => `<li class="it">${go(ref, cover(e) + text(e.title, `<span class="nx">${kind === 'out' ? 'Out since ' + nice(e.date) : 'Announced'}</span>${kind === 'out' ? '' : '. ' + soonWords(e.date > today() ? e.date : '')}<span class="two">${esc(spot(s, e))}</span>`))}<button class="ib" data-a="newsx" data-v="${esc(e.id)}" aria-label="Put away the news about ${esc(e.title)}">✕</button></li>`))}${nws.length > 1 ? btn('newsall', 'Put these away') : ''}</section>`;
     if (now.length) h += `<section class="card"><h2>${esc(S().status.now)} now</h2>${lst(now.map(it => `<li class="it">${go(it.ref, cover(it) + text(it.title, sub(it)))}<button class="chk" data-a="finish" data-v="${esc(it.ref)}" aria-pressed="false" aria-label="Finished ${esc(it.title)}">✓</button></li>`))}</section>`;
     if (next.length) h += `<section class="card"><h2>Next up</h2>${lst(next.slice(0, 12).map(({ s, e }) => `<li class="it">${`<button class="go" data-a="ser" data-v="${esc(s.id)}">${cover(e)}${text(e.title, `${esc(place(s, e))} in ${esc(s.name)}`, bar(s) + `<small>${count(s)}</small>`)}</button>`}${film() ? `<button class="chk" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-pressed="false" aria-label="Watched ${esc(e.title)} today">✓</button>` : `<button class="ib" data-a="begin" data-v="${esc(e.id)}" data-s="${esc(s.id)}" aria-label="Start ${esc(e.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></button>`}</li>`))}</section>`;
     if (!now.length && !next.length) h += empty('Nothing on the go', film() ? 'Tick off part of a series, and the next one to watch shows here.' : 'When you start a book or tick off part of a series, it shows here.', btn('tab', `Find a ${S().one}`, { c: 'pri', v: 'add' }));
-    return h + ex.home() + bdg.home() + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
+    return h + ex.home() + bdg.home() + fam.home() + `<section class="card"><h2>Your ${S().many}</h2><div class="stat">${S().order.slice(0, 3).map(k => `<button data-a="show" data-v="${k}"><b>${lib.list(side, { status: k }).length}</b><span>${esc(S().status[k])}</span></button>`).join('')}</div></section>`;
   },
   library() {
     const f = L(), all = lib.all(side); if (!all.length) return acc.loading() || empty('No ' + S().many + ' yet', `Add one you have ${S().did} or want to.`, btn('tab', `Add a ${S().one}`, { c: 'pri', v: 'add' }));
@@ -121,7 +124,7 @@ const PAGES = {
     }
     if (x.desc) h += `<section class="card"><h2>About this ${S().one}</h2><p class="desc${page.more ? '' : ' cut'}" id="desc">${esc(x.desc)}</p>${x.desc.length > 180 && !page.more ? '<button class="lk" data-a="more">Show more</button>' : ''}</section>`;
     if (!it && x.tags && x.tags.length) h += `<section class="card"><h2>Suggested tags</h2>${chips(x.tags, 12)}</section>`;
-    h += `<section class="card"><h2>More</h2>${it ? btn('addto', 'Add to one of my series') + btn('fix', 'Fix the title or ' + S().by.toLowerCase()) + btn('del', 'Remove from my library', { c: 'bad' }) : ''}${x.link ? `<a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener">See it on ${/openlibrary/.test(x.link) ? 'Open Library' : film() ? 'TMDB' : 'Hardcover'}</a>` : ''}</section>`; return h;
+    h += `<section class="card"><h2>More</h2>${it && acc.signed ? `<button class="sw" role="switch" aria-checked="${it.priv}" data-a="priv"><span>Keep it off the family shelf</span></button>` : ''}${it ? btn('addto', 'Add to one of my series') + btn('fix', 'Fix the title or ' + S().by.toLowerCase()) + btn('del', 'Remove from my library', { c: 'bad' }) : ''}${x.link ? `<a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener">See it on ${/openlibrary/.test(x.link) ? 'Open Library' : film() ? 'TMDB' : 'Hardcover'}</a>` : ''}</section>`; return h;
   },
   ser() {
     const s = lib.series(side, page.sid, named.get(page.sid)); if (!s.own && s.at < Date.now() - 7 * 864e5) fetchSeries(page.sid);
@@ -145,7 +148,7 @@ const PAGES = {
     const n = new Map(lib.tiles(side).map(t => [t.key, t.count])), l = lib.tags(side);
     return `<form class="card" id="tf"><label for="tn">New tag</label><input class="field" id="tn" maxlength="30" autocomplete="off" placeholder="${film() ? 'Movie night' : 'Beach reads'}"><button class="btn pri">Make tag</button></form><section class="card"><h2>${S().one[0].toUpperCase() + S().one.slice(1)} tags</h2>${lst(l.map(t => `<li class="it" style="min-height:56px"><button class="go" style="min-height:56px" data-a="tag" data-v="${esc(t.key)}">${text(t.name, t.hidden ? 'Hidden' : n.get(t.key) ? plural(n.get(t.key), S().one) : 'Not used')}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
   },
-  ...acc.PAGES, ...ex.PAGES, ...bdg.PAGES, ...hlp.PAGES,
+  ...acc.PAGES, ...ex.PAGES, ...bdg.PAGES, ...fam.PAGES, ...hlp.PAGES,
   settings() {
     const th = mem.get('theme') || 'auto', tx = mem.get('text') || 'n';
     return acc.card() + `<section class="card"><h2>Look</h2><div class="lb" style="margin-bottom:6px">Text size</div>${seg('text', [['n', 'Normal'], ['l', 'Large'], ['xl', 'Largest']], tx, 'Text size')}<div class="lb" style="margin-bottom:6px">Colours</div>${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], th, 'Colours')}</section>
@@ -155,7 +158,7 @@ const PAGES = {
       <section class="card"><h2>Help and credits</h2>${btn('go', 'Help', { v: 'help' })}${btn('go', 'About and credits', { v: 'about' })}</section>`;
   }
 };
-const TITLE = { ...acc.TITLE, ...ex.TITLE, ...bdg.TITLE, ...hlp.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
+const TITLE = { ...acc.TITLE, ...ex.TITLE, ...bdg.TITLE, ...fam.TITLE, ...hlp.TITLE, item: () => S().one[0].toUpperCase() + S().one.slice(1), ser: () => 'Series', edit: () => 'Change series', tags: () => 'Browse by tag', tagman: () => 'My tags', settings: () => 'Settings' };
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
@@ -185,7 +188,7 @@ function draw() {
   for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; quick(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
   for (const i of document.querySelectorAll('[data-w]')) i.onchange = () => { quick(() => lib.edit(i.dataset.w, { with: i.value.trim().replace(/;/g, ',') || null })); toast('Saved'); };
   if ($('nt')) $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.trim() || null })); toast('Note saved'); };
-  acc.wire(); ex.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+  acc.wire(); ex.wire(); fam.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
 /* something arrived in the background: show it, but never while someone is typing */
 let late = false; const refresh = () => { if (page.p === 'help') return; if (/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
@@ -264,7 +267,7 @@ const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => 
 
 /* ---------- what every button does ---------- */
 const A = {
-  ...acc.A, ...ex.A, ...hlp.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); freshen(); },
+  ...acc.A, ...ex.A, ...fam.A, ...hlp.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); freshen(); },
   sidein(v) { side = v; mem.set('side', v); page.side = v; history.replaceState(page, ''); draw(); },
   tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
   go(v) { open(v, { sid: page.sid }); }, back() { history.state && history.state.root ? A.tab('home') : history.back(); }, item(v) { open('item', { ref: v }); }, ser(v) { open('ser', { sid: v }); }, shut() { shut(); },
@@ -296,6 +299,7 @@ const A = {
   ptoday(v) { act('Watched today', () => lib.edit(v, { date: today() })); },
   unplay(v) { act('Removed that time', () => lib.edit(v, { del: 1 })); },
   star(v) { const it = one(page.ref), n = +v; quick(() => lib.edit(it.id, { rating: it.rating === n ? n - .5 : it.rating === n - .5 ? null : n })); draw(); }, own() { const it = one(page.ref); lib.act(() => lib.edit(it.id, { owned: it.owned ? null : 1 })); draw(); }, fmt(v) { const it = one(page.ref); quick(() => lib.edit(it.id, { format: it.format === v ? null : v })); draw(); },
+  priv() { const it = one(page.ref); lib.act(() => lib.edit(it.id, { priv: it.priv ? null : 1 })); draw(); toast(it.priv ? 'Follows what you share again' : 'Kept off the family shelf' + (navigator.onLine ? '' : ' as soon as there is signal')); },
   tagedit() { tagSheet([id(page.ref)], 'Tags'); }, del() { const it = one(page.ref); act(`Removed ${it.title}`, () => lib.remove(it.id)); if (!info(page.ref)) A.back(); },
   fix() { const it = one(page.ref); sheet(`<h3 id="sh">Fix the title or ${S().by.toLowerCase()}</h3><form id="hf"><label for="ht">Title</label><input class="field" id="ht" maxlength="200" required value="${esc(it.title)}"><label for="hb">${S().by}</label><input class="field" id="hb" maxlength="120" value="${esc(it.by)}"><label for="hy">Year</label><input class="field" id="hy" inputmode="numeric" maxlength="4" value="${esc(it.year || '')}"><button class="btn pri">Save</button></form>`); $('hf').onsubmit = e => { e.preventDefault(); const t = $('ht').value.trim(), f = { title: t, by: $('hb').value.trim(), year: +$('hy').value || null, fixed: 1 }; if (!t) return; shut(); act('Saved', () => lib.edit(it.id, f)); }; },
   addto() { const l = lib.allSeries(side).sort((a, b) => b.own - a.own || a.name.localeCompare(b.name)); sheet(`<h3 id="sh">Add to a series</h3>${l.map(s => btn('addto2', s.name, { v: s.id })).join('')}${btn('newser', 'Make a new series', { c: 'pri' })}`); },
@@ -351,5 +355,5 @@ addEventListener('online', () => { if (page.err) { page.err = null; refresh(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.addEventListener('controllerchange', quiet)).catch(() => {});
   setTimeout(quiet, 2500); await acc.begin(sync); fill(); freshen();
 })();
-window.__saga = { lib, acc, hlp, bdg };
+window.__saga = { lib, acc, hlp, bdg, fam };
 })();

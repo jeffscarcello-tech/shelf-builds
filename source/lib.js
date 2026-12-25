@@ -1,14 +1,14 @@
 /* SagaPulse library: everything a person keeps (one set of parts for books and movies), with no screens and no network, so it can be tested by itself.
    MINE: small records { id, v: { field: value }, t: { field: time }, s: { field: time } }. Every field has its own time, so two phones that change different things on one item both win.
      s is the time of the copy the server has. A field is waiting to be sent while t and s differ. Suggestions carry time 1, so anything a person did beats them.
-     i:<side>:<ref>       a book or movie in the library. Tags are fields too: "tag:<key>" is 1 when on, 0 when I took it off.
+     i:<side>:<ref>       a book or movie in the library. Tags are fields too: "tag:<key>" is 1 when on, 0 when I took it off. "priv" is 1 when I keep it off the family shelf.
      p:<item id>:<n>      one time it was read or watched, with a date, or '' when the date is not known, and who I watched it with. n is 1 for the first time.
      s:<side>:<series id> a series I follow or made. "add:<ref>", "del:<ref>", "pos:<ref>", "main:<ref>", "out:<ref>" and "order" are my changes to it. "seen:<ref>" is news I put away: 1 announced, 2 out. "rel" puts my order aside for the release order.
      t:<side>:<key>       a tag I made, renamed, merged, hid or deleted.
      g:<side>:<year>      my goal for a year: { n }.
      g:<side>:badges      badges I earned: { "won:<badge id>": the day, or 1 when the day is not known } (badges.js).
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
-import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, certLevel } from './workers/rules.js';
+import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, OWN, certLevel } from './workers/rules.js';
 export const SIDES = {
   books: { name: 'Books', one: 'book', many: 'books', did: 'read', status: { want: 'Want to Read', now: 'Reading', done: 'Read', quit: "Didn't Finish" }, order: ['now', 'want', 'done', 'quit'], again: 'Read again', by: 'Author', fmt: { paper: 'Paper', ebook: 'Ebook', audio: 'Audio' } },
   movies: { name: 'Movies', one: 'movie', many: 'movies', did: 'watched', status: { want: 'Want to Watch', done: 'Watched', quit: "Didn't Finish" }, order: ['want', 'done', 'quit'], again: 'Watched again', by: 'Director', fmt: { disc: 'Disc', digital: 'Digital' } }
@@ -18,7 +18,7 @@ const last = by => { const w = norm(String(by || '').split(',')[0]).split(' '); 
 const eq = (a, b) => a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 const wins = (v, t, r, k) => !(k in r.t) || t > r.t[k] || (t === r.t[k] && JSON.stringify(v ?? null) > JSON.stringify(r.v[k] ?? null));
 /* taken out of the library. A change made on another phone after that (a rating, a note, a status) brings it back, so nobody's work is lost */
-const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start', 'lent'], gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
+const gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
 /* the Winnipeg library's catalogue, searching for one book: the title up to its colon or bracket, and the author's last name. Few words, because the catalogue wants every one of them to match */
 export function librarySearch(x) {
   const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim(), title = String(x.title || ''), short = plain(title.split(/[:(\[]/)[0]) || plain(title);
@@ -58,7 +58,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   }
   function view(side, r, plays) {
     const v = r.v, ref = r.id.slice(side.length + 3), o = out.get(side + ':' + ref) || {}; plays.sort((a, b) => (a.date || '0').localeCompare(b.date || '0') || a.at - b.at);
-    return { id: r.id, side, ref, title: v.fixed ? v.title : o.title || v.title, by: v.fixed ? v.by || '' : o.by || v.by || '', year: v.fixed ? v.year : o.year || v.year || null, date: o.date || null, cover: o.cover || null, desc: o.desc || '', link: o.link || null, mins: o.mins || 0, cert: o.cert || '', land: o.land || '', series: o.series || [], status: v.status || null, rating: v.rating || 0, note: v.note || '', owned: !!v.owned, format: v.format || null, lent: v.lent || '', lentAt: v.lentat || '', start: v.start || '', added: v.added, tags: tagsOf(side, v), plays, done: plays.length > 0, finished: plays.length ? plays[plays.length - 1].date : '' };
+    return { id: r.id, side, ref, title: v.fixed ? v.title : o.title || v.title, by: v.fixed ? v.by || '' : o.by || v.by || '', year: v.fixed ? v.year : o.year || v.year || null, date: o.date || null, cover: o.cover || null, desc: o.desc || '', link: o.link || null, mins: o.mins || 0, cert: o.cert || '', land: o.land || '', series: o.series || [], status: v.status || null, rating: v.rating || 0, note: v.note || '', owned: !!v.owned, priv: !!v.priv, format: v.format || null, lent: v.lent || '', lentAt: v.lentat || '', start: v.start || '', added: v.added, tags: tagsOf(side, v), plays, done: plays.length > 0, finished: plays.length ? plays[plays.length - 1].date : '' };
   }
   const get = (side, ref) => idx()[side].get(ref) || null, all = side => [...idx()[side].values()];
   /* the same book under another number (typed in by hand, or found through the backup source) */
@@ -106,7 +106,8 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
     else { if (mistake) dropPlays(it.id); if (s === 'now' && (!it.start || it.done)) put(it.id, { start: day() }); }
     put(it.id, { status: s, via: null });
   }
-  function remove(id, l) { dropPlays(id, l); const v = recs.get(id).v, f = { del: now() }; for (const k in v) if (!['title', 'by', 'year', 'fixed', 'added', 'del'].includes(k)) f[k] = null; put(id, f); }
+  /* priv is left alone, so a title kept private is still private if it ever comes back */
+  function remove(id, l) { dropPlays(id, l); const v = recs.get(id).v, f = { del: now() }; for (const k in v) if (!['title', 'by', 'year', 'fixed', 'added', 'del', 'priv'].includes(k)) f[k] = null; put(id, f); }
   /* the check-off circles. list: series entries. Off: something only added by a tick leaves the library again, anything else goes back to the want list. */
   function tick(side, list, on, sid, date = '') {
     const its = list.map(e => e.item || find(side, e));
@@ -252,7 +253,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   const copy = () => [...recs.values()].map(r => ({ id: r.id, v: Object.fromEntries(Object.entries(r.v).filter(([, x]) => x != null)) })).filter(r => Object.keys(r.v).length);
   /* everything: my library becomes exactly the copy. Not everything: only what the copy has and I do not have now comes back. Goes through act(), so it can be undone and reaches my other phones. */
   function restore(list, everything) {
-    const old = openCopy(list); if (everything) { const by = new Map(list.map(r => [r.id, r.v])); for (const s of ['books', 'movies']) for (const it of old.all(s)) if (by.get(it.id).del) by.set(it.id, { ...by.get(it.id), del: 0 }); for (const id of new Set([...recs.keys(), ...by.keys()])) { const v = by.get(id) || {}, f = {}; for (const k of new Set([...Object.keys((recs.get(id) || { v: {} }).v), ...Object.keys(v)])) f[k] = v[k] ?? null; put(id, f); } return; }
+    const old = openCopy(list); if (everything) { const by = new Map(list.map(r => [r.id, r.v])); for (const s of ['books', 'movies']) for (const it of old.all(s)) if (by.get(it.id).del) by.set(it.id, { ...by.get(it.id), del: 0 }); for (const id of new Set([...recs.keys(), ...by.keys()])) { const v = by.get(id) || {}, f = {}; for (const k of new Set([...Object.keys((recs.get(id) || { v: {} }).v), ...Object.keys(v)])) if (k !== 'priv' || v[k]) f[k] = v[k] ?? null; put(id, f); } return; }   // an old copy never puts a title I have since made private back on the family shelf
     const back = r => put(r.id, r.v), items = new Set();
     for (const s of ['books', 'movies']) { for (const it of old.all(s)) if (!find(s, { ...it, id: it.ref })) items.add(it.id); }
     for (const r of list) { const k = r.id[0], side = r.id.split(':', 2)[1]; if (k === 'i' && items.has(r.id)) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'p' && items.has(r.v.item) && !r.v.del) back({ id: r.id, v: { ...r.v, del: 0 } }); else if (k === 'g' && r.id.endsWith(':badges')) { const h = (recs.get(r.id) || { v: {} }).v; put(r.id, Object.fromEntries(Object.entries(r.v).filter(([f, x]) => x && !h[f]))); } else if (k === 'g' && r.v.n && !(recs.get(r.id) || { v: {} }).v.n) back(r); else if (k === 's' && r.v.on && !(recs.get(r.id) || { v: {} }).v.on) back(r); else if (k === 't' && !r.v.del && !r.v.into && r.v.name && !tagNamed(side, r.v.name) && !(recs.get(r.id) || { v: {} }).v.into) back({ id: r.id, v: { ...r.v, del: 0 } }); }
