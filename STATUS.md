@@ -1,6 +1,6 @@
 # Status
 
-**Stage 8 is built: badges (v1.1, sp-20261224k). The owner said yes to both sites; they install it within 5 minutes of the merge. Dec 24 2026 (Winnipeg).**
+**Stage 9 is built and tested, not installed: the family shelf (v1.2, sp-20261224l, loader s10). It waits for the owner's yes. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
@@ -12,6 +12,15 @@
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Stage 9: the family shelf (v1.2, not on a site yet)
+- Each person turns on, list by list, what the family may see: Reading, Want to Read, Read, Want to Watch, Watched. Everything is off at first. A parent chooses for a child; a phone kept to a child's library can look but not change it.
+- Others see title, author, year, cover and which shared list it is on. Never ratings, notes, dates, tags, owning, lending or Didn't Finish. "Everyone" is everyone on the family list, children too.
+- Keep it off the family shelf, on every book and movie, hides one title. It stays hidden after removing and adding it again, and after going back to an old copy.
+- See it as the family does shows a person their own shelf through others' eyes. + puts someone's title on your own want list.
+- The server decides, and nothing of someone else's is saved on the phone, so turning a list off works the next time it is opened (a shelf already open can stay up to a minute, or until it is used again). It needs a signal.
+- Choices made for the owner, easy to change: each person chooses (rather than everyone sees everything), and ratings and notes always stay private.
+- Tested: every suite, every new screen at all sizes, light and dark, up to Largest text, and 150 random libraries where the server and the app must agree. The shelf lookup was also run, read only, with a made-up person on the real test database, and is accepted there. Not tested: a real iPhone, two real people sharing.
 
 ## Stage 8: what works (v1.1)
 - Badges, 28 on each side: how many read or watched (1 to 1,000), series finished or caught up, months in a row, a lot in one month, yearly goals, tags, decades, ratings, a second go, Christmas. Books only: one author, all three formats. Movies only: 3 hours long, watched with.
@@ -102,6 +111,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
+- A yes to put v1.2 on the test site, the live site, or both.
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
 - Try a real Goodreads or Letterboxd file.
@@ -114,5 +124,6 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Next build sp-<date>a (or l on Dec 24), loader s10, updater u5.
-- Only if asked: a shared family shelf, a daily check of problem reports.
+- To install v1.2: upload loader s10 to the Worker first (the new page needs it, the old page works with it), then merge. `live/` still holds v1.1; copy `test/` there only after a yes for the live site.
+- After that: build sp-<date>a (or m on Dec 24), loader s11, updater u5.
+- Only if asked: a daily check of problem reports.

@@ -3,6 +3,10 @@ export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\
 
 /* what a saved record and a field may be called: checked by the server on the way in, and by the app when it opens a copy */
 export const ID_OK = /^(i|p:i|s|t|g):(books|movies):./, FIELD_OK = /^(?!__proto__$)[^\u0000-\u001f]{1,200}$/;
+/* changes to an item that bring it back when they were made after it was taken out of the library */
+export const OWN = ['status', 'rating', 'note', 'owned', 'format', 'start', 'lent'];
+/* the lists a person can put on the family shelf. Nothing else can be shared */
+export const SHARES = ['books:now', 'books:want', 'books:done', 'movies:want', 'movies:done'];
 
 /* a book number as its 13 digits, or null when a digit is wrong. Old 10-character numbers are turned into the 13-digit one */
 export function isbn13(c) {
