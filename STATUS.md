@@ -1,14 +1,14 @@
 # Status
 
-**Stage 6 is built: welcome card, Help, credits, Report a problem. The live site is up with v0.8. Dec 24 2026 (Winnipeg).**
+**Stage 6 is built: welcome card, Help, credits, Report a problem. Both sites are on v0.9. Dec 24 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261224i (Books and Movies v0.9), once this is on main | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261224i (Books and Movies v0.9) | Settings, Version |
 | Test site server | loader s9 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224h (Books and Movies v0.8) | Settings, Version |
-| Live site server | loader s8, the same files as the test site had | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261224i (Books and Movies v0.9), the same files as the test site | Settings, Version |
+| Live site server | loader s9, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
@@ -86,7 +86,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 ## Waiting on the owner
 - Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
-- Try v0.9 on the test site, then say yes to putting it on the live site (page, and server s9).
+- Try v0.9 on the test site.
 - Try a real Goodreads or Letterboxd file.
 
 ## Decided
@@ -97,5 +97,5 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- v0.9 to the live site after the owner's yes. Next build sp-<date>a (or j on Dec 24), loader s10, updater u5.
+- Next build sp-<date>a (or j on Dec 24), loader s10, updater u5.
 - Only if asked: new-release alerts, achievements, a shared family shelf, a daily check of problem reports.
