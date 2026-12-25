@@ -19,10 +19,13 @@ const wins = (v, t, r, k) => !(k in r.t) || t > r.t[k] || (t === r.t[k] && JSON.
 /* taken out of the library. A change made on another phone after that (a rating, a note, a status) brings it back, so nobody's work is lost */
 const gone = r => !r.v.added || (!!r.v.del && !OWN.some(k => r.v[k] && r.t[k] > r.t.del));
 /* the Winnipeg library's catalogue, searching for one book: the title up to its colon or bracket, and the author's last name. Few words, because the catalogue wants every one of them to match */
-export function librarySearch(x) {
+function bookWords(x) {
   const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim(), title = String(x.title || ''), short = plain(title.split(/[:(\[]/)[0]) || plain(title);
-  const who = plain(String(x.by || '').split(',')[0]).split(' ').filter(w => !/^(jr|sr|ii|iii|iv)$/i.test(w)).pop() || ''; return 'https://catalogue.winnipeg.ca/client/en_US/default/search/results?qu=' + encodeURIComponent((short + ' ' + who).trim()).replace(/%20/g, '+') + '&te=';
+  const who = plain(String(x.by || '').split(',')[0]).split(' ').filter(w => !/^(jr|sr|ii|iii|iv)$/i.test(w)).pop() || ''; return encodeURIComponent((short + ' ' + who).trim());
 }
+export const librarySearch = x => 'https://catalogue.winnipeg.ca/client/en_US/default/search/results?qu=' + bookWords(x).replace(/%20/g, '+') + '&te=';
+/* the same library's ebooks and audiobooks, in Libby. guides.wpl.winnipeg.ca/od leads to libbyapp.com/library/winnipeg, so its name there is winnipeg */
+export const libbySearch = x => 'https://libbyapp.com/search/winnipeg/search/query-' + bookWords(x) + '/page-1';
 /* two copies of one record: the newer change wins, field by field. The same answer whichever copy comes first. */
 export function merge(a, b) {
   const r = { id: a.id, v: { ...a.v }, t: { ...a.t }, s: { ...a.s } };
@@ -162,8 +165,13 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   function putAway(side, list) { const all = allSeries(side); for (const x of list) for (const s of all) for (const e of [...s.main, ...s.extras, ...s.coming]) if (e.id === x.e.id || (e.item && x.e.item && e.item.id === x.e.item.id)) sput(side, s.id, { ['seen:' + e.id]: x.kind === 'out' ? 2 : 1 }); }
   /* ---------- the library list ---------- */
   const has = (it, s) => (s === 'done' ? it.done : s === 'own' ? it.owned : s === 'lent' ? !!it.lent : it.status === s);
-  const SORT = { added: (a, b) => b.added - a.added, title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => lastName(a.by).localeCompare(lastName(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
-  function list(side, { q = '', status = '', tags: want = [], sort = 'added' } = {}) { const w = norm(q).split(' ').filter(Boolean); return all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k)) && (!w.length || (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by)))).sort((a, b) => SORT[sort](a, b) || b.added - a.added); }
+  const SORT = { added: (a, b) => b.added - a.added, oldest: (a, b) => a.added - b.added, titlez: (a, b) => SORT.title(b, a), yearold: (a, b) => (a.year || 9999) - (b.year || 9999) || SORT.title(a, b), title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => lastName(a.by).localeCompare(lastName(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
+  function list(side, { q = '', status = '', tags: want = [], sort = 'added' } = {}) { const w = norm(q).split(' ').filter(Boolean); return all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k)) && (!w.length || (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by)))).sort((a, b) => (SORT[sort] || SORT.added)(a, b) || b.added - a.added); }
+  /* the Series tab. going: started, then not started, then finished. left: the fewest still to do, with the finished ones last */
+  function seriesList(side, sort = 'going') {
+    const name = (a, b) => norm(a.name).localeCompare(norm(b.name), 'en', { numeric: true }), rank = s => (s.state !== 'going' ? 2 : s.done ? 0 : 1), left = s => (s.state !== 'going' ? 1e6 : s.main.length - s.done), l = allSeries(side), at = sort === 'touch' ? new Map(l.map(s => [s.id, lastTouch(s)])) : null;
+    const by = { going: (a, b) => rank(a) - rank(b), name: () => 0, added: (a, b) => b.added - a.added, left: (a, b) => left(a) - left(b) || rank(a) - rank(b), touch: (a, b) => at.get(b.id) - at.get(a.id) }; return l.sort((a, b) => (by[sort] || by.going)(a, b) || name(a, b));
+  }
   /* ---------- outside data ---------- */
   function setOut(k, x) { out.set(k, x); ver++; saveOut([[k, x]]); }
   function learn(side, d) {
@@ -260,7 +268,7 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   return { unsent, waiting, sent, take, resend, calm, copy, restore, recs, out, put, act, merge: list => { for (const r of list) { recs.set(r.id, recs.has(r.id) ? merge(recs.get(r.id), r) : r); clock = Math.max(clock, ...Object.values(r.t), 0); } ver++; }, touch: () => { ver++; }, get ver() { return ver; },
     get, all, find, add, setStatus, addPlay, remove, tick, list, has, plays, edit: (id, f) => put(id, f),
     tag, tags, tagNamed, newTag, tagItem, renameTag, mergeTag, deleteTag, hideTag, tiles, suggestTags,
-    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, inSeries, nextUp, news, putAway, learnCodes, byCode, needCodes, goal, setGoal, pace, yearOf, years, picks, foundSeries, mineOf, bring, expire, company, sheetRows, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
+    follow, makeSeries, unfollow, addTo, removeFrom, change, setOrder: (side, sid, o) => sput(side, sid, { order: o }), resetSeries, series, allSeries, seriesList, inSeries, nextUp, news, putAway, learnCodes, byCode, needCodes, goal, setGoal, pace, yearOf, years, picks, foundSeries, mineOf, bring, expire, company, sheetRows, learn, learnSeries, clearOut, need, rename: (side, sid, name) => sput(side, sid, { name: name.trim().slice(0, 80) }) };
 }
 /* a copy opened on the side, to count what is in it or to pick things out of it */
 export function openCopy(list) { const l = makeLib(); l.merge(list.map(r => ({ id: r.id, v: r.v, t: Object.fromEntries(Object.keys(r.v).map(k => [k, k === 'del' ? 1 : 2])), s: {} }))); return l; }
