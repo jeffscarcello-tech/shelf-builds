@@ -1,14 +1,14 @@
 # Status
 
-**v1.5 (sp-20261228a): suggestions while typing, misspelled titles, and similar books and movies, all asked for by the owner. For the test site first. The live site stays on v1.4 until the owner's yes. Dec 28 2026 (Winnipeg).**
+**v1.5 (sp-20261228a): suggestions while typing, misspelled titles, and similar books and movies, all asked for by the owner. On both sites: the owner said to go live on Dec 28 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261228a (Books and Movies v1.5), once it is on main | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261228a (Books and Movies v1.5) | Settings, Version |
 | Test site server | loader s12, works with the older page too | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225d (Books and Movies v1.4) | Settings, Version |
-| Live site server | loader s11 (Dec 25 files). It must get s12 before the v1.5 page goes live | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261228a (Books and Movies v1.5) | Settings, Version |
+| Live site server | loader s12, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
@@ -145,7 +145,7 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - Barcode scan: worked on the owner's iPhone.
 
 ## Waiting on the owner
-- Live site: add the secrets HARDCOVER_KEY, TMDB_KEY, ADMIN_PASSWORD and CONTACT_EMAIL to the Worker `sagapulse`, then be the first to sign in. Nobody can sign in before that.
+- Try v1.5 on a real iPhone. (The live site's secrets are in place since Dec 2026.)
 - Move the library over: Save a file on the test site, Open a saved file on the live one. Turn on Face ID again there.
 - Try a real Goodreads or Letterboxd file.
 
