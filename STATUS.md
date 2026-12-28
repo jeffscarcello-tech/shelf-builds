@@ -1,17 +1,26 @@
 # Status
 
-**v1.4 (sp-20261225d): Sort by on more lists, and Find in Libby, both asked for by the owner. On both sites, on the owner's yes. Nothing else is planned until the owner picks it. Dec 25 2026 (Winnipeg).**
+**v1.5 (sp-20261228a): suggestions while typing, misspelled titles, and similar books and movies, all asked for by the owner. For the test site first. The live site stays on v1.4 until the owner's yes. Dec 28 2026 (Winnipeg).**
 
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261225d (Books and Movies v1.4) | Settings, Version |
-| Test site server | loader s11 | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225d (Books and Movies v1.4), the same files as the test site | Settings, Version |
-| Live site server | loader s11, the same files as the test site | `/api/health` |
+| Test site page, Worker `sagapulsetest` | sp-20261228a (Books and Movies v1.5), once it is on main | Settings, Version |
+| Test site server | loader s12, works with the older page too | `/api/health` |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261225d (Books and Movies v1.4) | Settings, Version |
+| Live site server | loader s11 (Dec 25 files). It must get s12 before the v1.5 page goes live | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
 The live site changes only when `live/` changes on main, and that needs the owner's yes. Copy the tested `test/` files there, unchanged. Its server is updated by hand, with the same files as the test one.
+
+## Suggestions, misspellings and similar titles (v1.5)
+- Add: a list shows under the search box from 2 letters (own library, works with no signal) and 3 letters (titles, series and, for books, authors). Tapping one opens it. While filling a series, it offers the book to add to it.
+- A small misspelling still finds the title, in the list, with Search, in Library and in Do I own this. A corrected search says "Showing results for".
+- The bottom of every book and movie page lists similar ones: 5, then Show more, up to 12. + adds one to the want list. Left out: the rest of the same series, and what is already read, watched or given up on.
+- Movies can't be searched by director: TMDB is asked for titles and series only.
+- Checked with the real sources on the test server on Dec 28 2026: "harry poter", similar books for Harry Potter, and for movies the counts only (a misspelled title corrected, suggestions, 12 similar).
+- Hardcover allows 5,000 questions a day. A list while typing costs 1, similar books 1 to 3, both kept for days on the server.
+- Not tested: a real iPhone.
 
 ## Sorting and Libby (v1.4)
 - Sort by now says so on the box. Library: newest or oldest added, title both ways, author or director, best rated, last read or watched, newest or oldest year. Series tab: started first (as before), name, newest added, fewest left, last read or watched. A family shelf: newest or oldest added, title, author. Remembered on the phone; Library and Series keep one choice for each side.
@@ -148,7 +157,8 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - The separate public page is dropped: that address is now the app itself.
 
 ## Next
-- Nothing picked yet. Ideas offered before: TV shows, or use it for a while and fix what bugs the owner.
+- v1.5 on the live site, after the owner's yes: server s12 first, then `live/`.
+- Nothing else picked yet. Ideas offered before: TV shows, or use it for a while and fix what bugs the owner.
 - When a page needs new server files, upload those to a site before its page is installed.
-- Next names: build sp-<date>a (or b on Dec 25), loader s12, updater u5.
+- Next names: build sp-<date>a (or b on Dec 28), loader s13, updater u5.
 - Only if asked: a daily check of problem reports.

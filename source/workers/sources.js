@@ -56,7 +56,7 @@ async function hc(env, query, variables) {
   const left = /"daily";r=(\d+)/.exec(r.headers.get('RateLimit') || ''); await note(env, 'hardcover', null, left ? left[1] + ' of 5,000 left today' : null);
   return d.data;
 }
-const docs = (d, k = 'search') => { let r = d[k] && d[k].results; if (typeof r === 'string') r = JSON.parse(r); return ((r && r.hits) || []).map(h => h.document); };
+const docs = d => { let r = d.search && d.search.results; if (typeof r === 'string') r = JSON.parse(r); return ((r && r.hits) || []).map(h => h.document); };
 const BOOK = 'id title slug release_date release_year users_count compilation is_partial_book canonical_id literary_type_id image { url }';
 const bookOf = b => ({ id: 'hc' + b.id, title: b.title, year: b.release_year || null, date: b.release_date || null, users: b.users_count || 0, cover: (b.image && b.image.url) || null, link: 'https://hardcover.app/books/' + b.slug });
 const plainText = (t, max) => { t = String(t || '').replace(/<br\s*\/?>|<\/p>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;|&rsquo;/g, "'").replace(/&amp;/g, '&').replace(/\n\s*\n+/g, '\n').trim(); return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '\u2026' : t; };
@@ -140,28 +140,20 @@ export const hardcover = {
   }
 };
 
-/* the list under the search box while typing: books, series and authors in one question, with only what the list shows */
-hardcover.hint = (env, q) => cached(env, 'hardcover', 'h1:' + norm(q), async () => {
-  const S = (k, type, n) => k + ':search(query:$q,query_type:"' + type + '",per_page:' + n + ',page:1){results}', ask = parts => hc(env, 'query($q:String!){' + parts.join(' ') + '}', { q }); let d;
-  try { d = await ask([S('search', 'Book', 15), S('ser', 'Series', 5), S('who', 'Author', 5)]); } catch (e) { if (!(e instanceof SourceError) || e.code !== 'changed') throw e; d = await ask([S('search', 'Book', 15)]); }
-  const seen = new Set(), all = docs(d).filter(b => b.title && !b.compilation && !/\b(box(ed)? set|books? set)\b/i.test(b.title)), most = Math.max(0, ...all.map(b => b.users_count || 0)), known = all.filter(b => (b.users_count || 0) >= Math.min(5, most / 100));
-  const books = (known.length >= 3 ? known : all).map(b => ({ id: 'hc' + b.id, title: b.title, by: (b.author_names || [])[0] || '', year: b.release_year || null, cover: (b.image && b.image.url) || null })).filter(b => { const k = norm(b.title) + '|' + norm(b.by); return !seen.has(k) && seen.add(k); }).slice(0, 8);
-  const top = docs(d, 'ser').filter(s => s.name && (s.primary_books_count || s.books_count) && near(q, s.name)).sort((a, b) => (b.readers_count || 0) - (a.readers_count || 0)), read = top.length ? top[0].readers_count || 0 : 0, names = new Set();
-  const authors = docs(d, 'who').filter(a => a.name && a.books_count > 0 && near(q, a.name)).sort((a, b) => b.books_count - a.books_count).map(a => a.name).filter(n => !names.has(norm(n)) && names.add(norm(n))).slice(0, 2);
-  return { books, series: top.filter(s => (s.readers_count || 0) >= read / 200).slice(0, 2).map(s => ({ id: 'hc' + s.id, name: s.name, by: s.author_name || (s.author && s.author.name) || '' })), authors };
+/* the list under the search box while typing, with only what the list shows. One search costs one of the day's 5,000 questions, so the series and authors are read off the books it finds */
+hardcover.hint = (env, q) => cached(env, 'hardcover', 'h2:' + norm(q), async () => {
+  const seen = new Set(), all = docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q })).filter(b => b.title && !b.compilation && !/\b(box(ed)? set|books? set)\b/i.test(b.title)), most = Math.max(0, ...all.map(b => b.users_count || 0)), known = all.filter(b => (b.users_count || 0) >= Math.min(5, most / 100));
+  const l = known.length >= 3 ? known : all, by = b => (b.author_names || [])[0] || '', books = l.map(b => ({ id: 'hc' + b.id, title: b.title, by: by(b), year: b.release_year || null, cover: (b.image && b.image.url) || null })).filter(b => { const k = norm(b.title) + '|' + norm(b.by); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  const ser = new Map(), who = new Map(), add = (m, k, x, n) => { const o = m.get(k) || { ...x, n: 0 }; o.n += n; m.set(k, o); };
+  for (const b of l) { const n = 1 + (b.users_count || 0), s = (b.featured_series && (b.featured_series.series || b.featured_series)) || {}; if (s.id && s.name && near(q, s.name)) add(ser, s.id, { id: 'hc' + s.id, name: s.name, by: by(b) }, n); for (const a of b.author_names || []) if (near(q, a)) add(who, norm(a), { name: a }, n); }
+  const top = m => [...m.values()].sort((a, b) => b.n - a.n).slice(0, 2); return { books, series: top(ser).map(({ n, ...x }) => x), authors: top(who).map(x => x.name) };
 }, false, 3 * DAY);
-/* books like this one: Hardcover's own list first. When that is short, the books that most often share a small public list with it */
+/* books like this one: Hardcover's own list. Other people's lists and shelves are never read: Hardcover asks that of sites others can open */
 hardcover.similar = async (env, id) => {
   const n = +String(id).replace(/^hc/, ''); if (!(n > 0)) return []; const [me] = await hardcover.details(env, ['hc' + n]); if (!me) return []; const num = +me.id.slice(2);
   const ids = await cached(env, 'hardcover', 'sim1:' + num, async () => {
     const own = async () => { const b = (await hc(env, 'query($id:Int!){books(where:{id:{_eq:$id}},limit:1){cached_similar_book_ids}}', { id: num })).books[0], l = b && b.cached_similar_book_ids; return (Array.isArray(l) ? l : []).map(x => +(x && typeof x === 'object' ? x.id || x.book_id : x)).filter(x => x > 0 && x !== num).slice(0, 24); };
-    const shared = async () => {
-      const l = (await hc(env, 'query($id:Int!){list_books(where:{book_id:{_eq:$id},list:{public:{_eq:true},books_count:{_gte:3,_lte:120}}},limit:60){list_id}}', { id: num })).list_books.map(x => x.list_id); if (!l.length) return [];
-      const m = new Map(), seen = new Set(); for (const x of (await hc(env, 'query($l:[Int!]!){list_books(where:{list_id:{_in:$l}},limit:5000){list_id book_id}}', { l: [...new Set(l)] })).list_books) { const k = x.list_id + '|' + x.book_id; if (x.book_id !== num && !seen.has(k)) { seen.add(k); m.set(x.book_id, (m.get(x.book_id) || 0) + 1); } }
-      return [...m].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 24).map(([b]) => b);
-    };
-    const soft = async f => { try { return await f(); } catch (e) { if (e instanceof SourceError && e.code === 'changed') return []; throw e; } };   // a question they no longer know is no reason to show nothing
-    const a = await soft(own); return a.length >= 6 ? a : [...new Set([...a, ...(await soft(shared))])];
+    try { return await own(); } catch (e) { if (e instanceof SourceError && e.code === 'changed') return []; throw e; }   // a question they no longer know is no reason to show nothing
   });
   let l = unlike(me, await hardcover.details(env, ids.map(i => 'hc' + i)));
   if (l.length < 4 && me.by) { const w = me.by.split(',')[0], more = (await hardcover.look(env, w)).filter(b => norm(b.by).includes(norm(w))); l = unlike(me, [...l, ...more]); }   // hardly known: at least the same author's other books
