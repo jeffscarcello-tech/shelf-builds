@@ -8,7 +8,7 @@
      g:<side>:<year>      my goal for a year: { n }.
      g:<side>:badges      badges I earned: { "won:<badge id>": the day, or 1 when the day is not known } (badges.js).
    OUTSIDE: details and series lists from the sources, kept apart in "out". It can all be thrown away without touching MINE. */
-import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, OWN, certLevel, lastName, bookKey } from './workers/rules.js';
+import { arrange, progress, norm, TAGS, today, ID_OK, FIELD_OK, OWN, certLevel, lastName, bookKey, near } from './workers/rules.js';
 export const SIDES = {
   books: { name: 'Books', one: 'book', many: 'books', did: 'read', status: { want: 'Want to Read', now: 'Reading', done: 'Read', quit: "Didn't Finish" }, order: ['now', 'want', 'done', 'quit'], again: 'Read again', by: 'Author', fmt: { paper: 'Paper', ebook: 'Ebook', audio: 'Audio' } },
   movies: { name: 'Movies', one: 'movie', many: 'movies', did: 'watched', status: { want: 'Want to Watch', done: 'Watched', quit: "Didn't Finish" }, order: ['want', 'done', 'quit'], again: 'Watched again', by: 'Director', fmt: { disc: 'Disc', digital: 'Digital' } }
@@ -166,7 +166,8 @@ export function makeLib({ save = () => {}, saveOut = () => {}, now = Date.now, d
   /* ---------- the library list ---------- */
   const has = (it, s) => (s === 'done' ? it.done : s === 'own' ? it.owned : s === 'lent' ? !!it.lent : it.status === s);
   const SORT = { added: (a, b) => b.added - a.added, oldest: (a, b) => a.added - b.added, titlez: (a, b) => SORT.title(b, a), yearold: (a, b) => (a.year || 9999) - (b.year || 9999) || SORT.title(a, b), title: (a, b) => norm(a.title).localeCompare(norm(b.title), 'en', { numeric: true }), by: (a, b) => lastName(a.by).localeCompare(lastName(b.by)) || SORT.title(a, b), rating: (a, b) => b.rating - a.rating || SORT.title(a, b), finished: (a, b) => (b.finished || '').localeCompare(a.finished || '') || SORT.title(a, b), year: (a, b) => (b.year || 0) - (a.year || 0) || SORT.title(a, b) };
-  function list(side, { q = '', status = '', tags: want = [], sort = 'added' } = {}) { const w = norm(q).split(' ').filter(Boolean); return all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k)) && (!w.length || (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by)))).sort((a, b) => (SORT[sort] || SORT.added)(a, b) || b.added - a.added); }
+  /* loose: when nothing matches what was typed, titles and names a small slip away are shown instead */
+  function list(side, { q = '', status = '', tags: want = [], sort = 'added', loose = true } = {}) { const w = norm(q).split(' ').filter(Boolean), some = all(side).filter(it => (!status || has(it, status)) && want.every(k => it.tags.some(t => t.key === k))), hit = w.length ? some.filter(it => (h => w.every(x => h.includes(x)))(norm(it.title) + ' ' + norm(it.by))) : some; return (hit.length || !loose ? hit : some.filter(it => near(q, it.title + ' ' + it.by))).sort((a, b) => (SORT[sort] || SORT.added)(a, b) || b.added - a.added); }
   /* the Series tab. going: started, then not started, then finished. left: the fewest still to do, with the finished ones last */
   function seriesList(side, sort = 'going') {
     const name = (a, b) => norm(a.name).localeCompare(norm(b.name), 'en', { numeric: true }), rank = s => (s.state !== 'going' ? 2 : s.done ? 0 : 1), left = s => (s.state !== 'going' ? 1e6 : s.main.length - s.done), l = allSeries(side), at = sort === 'touch' ? new Map(l.map(s => [s.id, lastTouch(s)])) : null;
