@@ -44,6 +44,9 @@ const chips = (l, max = 3) => (l.length ? `<span class="chips">${l.slice(0, max)
 /* every search box: an ✕ shows once something is typed */
 const sbox = (id, more, value = '', style = '') => `<div class="sx"${style && ` style="${style}"`}><input class="field" id="${id}" type="search" enterkeyhint="search" autocomplete="off" ${more} value="${esc(value)}"><button type="button" class="cx" data-a="emptyq" data-v="${id}" aria-label="Clear the search"><span aria-hidden="true">✕</span></button></div>`;
 const sortBox = (id, opts, cur) => `<label class="so"><span aria-hidden="true">Sort by</span><select class="field" id="${id}" aria-label="Sort by">${opts.map(([k, t]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+/* one title in a list with a + beside it, or a ✓ when it is already in the library (or in the series being filled) */
+const addRow = (b, into) => { const it = lib.find(side, b), inn = into && [...into.main, ...into.extras, ...into.coming].some(e => e.id === b.id || (it && e.item && e.item.id === it.id)), on = into ? inn : !!it, s = b.series && b.series[0];
+  return `<li><div class="it">${go(it ? it.ref : b.id || b.ref, cover(b) + text(b.title, film() ? sub(b) : [esc(b.by), b.year].filter(Boolean).join(', '), it && it.status ? `<small class="nx">${esc(S().status[it.status])}</small>` : it ? '<small class="nx">In your library</small>' : ''))}<button class="chk plus" data-a="${on ? 'item' : 'plus'}" data-v="${esc(it ? it.ref : b.id || b.ref)}" aria-pressed="${on}" aria-label="${on ? esc(b.title) + (into ? ', in this series' : ', in your library') : 'Add ' + esc(b.title)}">${on ? '✓' : '+'}</button></div>${it && s && !into ? `<button class="lk" style="padding:0 16px 8px 68px" data-a="ser" data-v="${esc(s.id)}">Show the whole series: ${esc(s.name)}</button>` : ''}</li>`; };
 const btn = (a, label, o = {}) => `<button class="btn ${o.c || ''}" data-a="${a}"${o.v != null ? ` data-v="${esc(o.v)}"` : ''}${o.on != null ? ` aria-pressed="${o.on}"` : ''}${o.off ? ' disabled' : ''}>${esc(label)}</button>`;
 const seg = (a, opts, cur, label) => `<div class="seg" role="group" aria-label="${esc(label)}">${opts.map(([v, t]) => `<button data-a="${a}" data-v="${v}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
 /* the small line under a title. Movies always show their year, so remakes are never mixed up */
@@ -100,11 +103,11 @@ const PAGES = {
   add() {
     const a = AD(), into = page.into && lib.series(side, page.into);
     let h = into ? `<div class="card"><h2>Adding to ${esc(into.name)}</h2><p class="dim">Tap + on each ${S().one} that belongs.</p>${btn('back', 'Done')}</div>` : '';
-    h += `<form class="card" id="af"><label for="aq">${film() ? 'Title or series' : 'Title, author or series'}</label>${sbox('aq', `autocapitalize="words" placeholder="${film() ? 'The Hunger Games' : 'Dungeon Crawler Carl'}"`, a.q)}<div class="row"><button class="btn pri" id="ab"${a.busy ? ' disabled' : ''}>${a.busy ? 'Looking' : 'Search'}</button>${film() ? '' : btn('scan', 'Scan').replace('<button', '<button type="button"')}</div><button type="button" class="lk c" data-a="hand">Type it in myself</button>${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}</form>`;
-    const d = a.got, row = b => { const it = lib.find(side, b), inn = into && [...into.main, ...into.extras, ...into.coming].some(e => e.id === b.id || (it && e.item && e.item.id === it.id)), on = into ? inn : !!it, s = b.series && b.series[0];
-      return `<li><div class="it">${go(it ? it.ref : b.id || b.ref, cover(b) + text(b.title, film() ? sub(b) : [esc(b.by), b.year].filter(Boolean).join(', '), it && it.status ? `<small class="nx">${esc(S().status[it.status])}</small>` : it ? '<small class="nx">In your library</small>' : ''))}<button class="chk plus" data-a="${on ? 'item' : 'plus'}" data-v="${esc(it ? it.ref : b.id || b.ref)}" aria-pressed="${on}" aria-label="${on ? esc(b.title) + (into ? ', in this series' : ', in your library') : 'Add ' + esc(b.title)}">${on ? '✓' : '+'}</button></div>${it && s && !into ? `<button class="lk" style="padding:0 16px 8px 68px" data-a="ser" data-v="${esc(s.id)}">Show the whole series: ${esc(s.name)}</button>` : ''}</li>`; };
+    h += `<form class="card" id="af"><label for="aq">${film() ? 'Title or series' : 'Title, author or series'}</label>${sbox('aq', `autocapitalize="words" placeholder="${film() ? 'The Hunger Games' : 'Dungeon Crawler Carl'}"`, a.q)}<div id="hints" role="group" aria-label="Suggestions">${hintList()}</div><p class="vh" id="hsay" role="status"></p><div class="row"><button class="btn pri" id="ab"${a.busy ? ' disabled' : ''}>${a.busy ? 'Looking' : 'Search'}</button>${film() ? '' : btn('scan', 'Scan').replace('<button', '<button type="button"')}</div><button type="button" class="lk c" data-a="hand">Type it in myself</button>${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}</form>`;
+    const d = a.got, row = b => addRow(b, into);
     const mine = (a.mine || []).map(k => lib.get(side, k)).filter(Boolean), shown = d ? d.books.filter(b => !mine.some(m => (lib.find(side, b) || {}).id === m.id)) : [];   // mine is fixed at search time, so nothing jumps when I tap +
     if (mine.length) h += `<section class="card"><h2>In your library</h2>${lst(mine.map(m => row({ ...m, id: m.ref })))}</section>`;
+    if (d && d.fixed) h += `<p class="note" style="margin:0 4px 12px" role="status">Showing results for <b>${esc(d.fixed)}</b>.</p>`;
     if (d && d.trouble) h += `<p class="note" style="margin:0 4px 12px">${esc(d.trouble)} These come from the backup source, which does not know about series.</p>`;
     if (d && d.series.length && !into) h += `<section class="card"><h2>Series</h2>${lst(d.series.map(s => `<li class="it"><button class="go" data-a="ser" data-v="${esc(s.id)}">${text(s.name, [esc(s.by), s.main ? plural(s.main, S().one) : ''].filter(Boolean).join(', '))}<span class="nx" aria-hidden="true">›</span></button></li>`))}</section>`;
     if (shown.length) h += `<section class="card"><h2>${esc(S().name)}</h2>${lst(shown.map(row))}</section>`;
@@ -126,7 +129,7 @@ const PAGES = {
     }
     if (x.desc) h += `<section class="card"><h2>About this ${S().one}</h2><p class="desc${page.more ? '' : ' cut'}" id="desc">${esc(x.desc)}</p>${x.desc.length > 180 && !page.more ? '<button class="lk" data-a="more">Show more</button>' : ''}</section>`;
     if (!it && x.tags && x.tags.length) h += `<section class="card"><h2>Suggested tags</h2>${chips(x.tags, 12)}</section>`;
-    h += `<section class="card"><h2>More</h2>${it && acc.signed ? `<button class="sw" role="switch" aria-checked="${it.priv}" data-a="priv"><span>Keep it off the family shelf</span></button>` : ''}${it ? btn('addto', 'Add to one of my series') + btn('fix', 'Fix the title or ' + S().by.toLowerCase()) + btn('del', 'Remove from my library', { c: 'bad' }) : ''}${x.link ? `<a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener">See it on ${/openlibrary/.test(x.link) ? 'Open Library' : film() ? 'TMDB' : 'Hardcover'}</a>` : ''}</section>`; return h;
+    h += `<section class="card"><h2>More</h2>${it && acc.signed ? `<button class="sw" role="switch" aria-checked="${it.priv}" data-a="priv"><span>Keep it off the family shelf</span></button>` : ''}${it ? btn('addto', 'Add to one of my series') + btn('fix', 'Fix the title or ' + S().by.toLowerCase()) + btn('del', 'Remove from my library', { c: 'bad' }) : ''}${x.link ? `<a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener">See it on ${/openlibrary/.test(x.link) ? 'Open Library' : film() ? 'TMDB' : 'Hardcover'}</a>` : ''}</section>`; return h + likeCard(ref);
   },
   ser() {
     const s = lib.series(side, page.sid, named.get(page.sid)); if (!s.own && s.at < Date.now() - 7 * 864e5) fetchSeries(page.sid);
@@ -164,7 +167,7 @@ const TITLE = { ...acc.TITLE, ...ex.TITLE, ...bdg.TITLE, ...fam.TITLE, ...hlp.TI
 const TABS = ['home', 'library', 'series', 'add'];
 
 /* ---------- the library list: search redraws only the results, so typing is never interrupted ---------- */
-const libs = {}, adds = {}, L = () => libs[side] || (libs[side] = { q: '', status: '', tags: [], sort: mem.get('sort-' + side) || 'added', grid: mem.get('grid-' + side) !== 'list', n: 60, sel: null }), AD = () => adds[side] || (adds[side] = { q: '', done: '', got: null, err: '', busy: false });
+const libs = {}, adds = {}, L = () => libs[side] || (libs[side] = { q: '', status: '', tags: [], sort: mem.get('sort-' + side) || 'added', grid: mem.get('grid-' + side) !== 'list', n: 60, sel: null }), AD = () => adds[side] || (adds[side] = { q: '', done: '', got: null, err: '', busy: false, hint: null });
 let eye = null;
 function results() {
   const f = L(), box = $('res'); if (!box) return; f.tags = f.tags.filter(k => lib.tags(side).some(t => t.key === k)); const l = lib.list(side, f), cut = l.slice(0, f.n); if (eye) eye.disconnect();
@@ -188,12 +191,12 @@ function draw() {
   $('view').innerHTML = PAGES[page.p]();
   if (page.p === 'library') { results(); if ($('lq')) { $('lq').oninput = e => { L().q = e.target.value; L().n = 60; results(); }; $('ls').onchange = e => { L().sort = e.target.value; mem.set('sort-' + side, e.target.value); results(); }; } }
   if ($('ss')) $('ss').onchange = e => { mem.set('sortser-' + side, e.target.value); draw(); };
-  if ($('af')) $('af').onsubmit = e => { e.preventDefault(); $('aq').blur(); search($('aq').value); }; if ($('aq')) $('aq').oninput = e => { AD().q = e.target.value; };
+  if ($('af')) $('af').onsubmit = e => { e.preventDefault(); $('aq').blur(); search($('aq').value); }; if ($('aq')) { $('aq').oninput = e => { AD().q = e.target.value; hint(); }; $('af').onkeydown = hintKeys; }
   if ($('tf')) $('tf').onsubmit = e => { e.preventDefault(); const n = $('tn').value; if (!tagKey(n)) return; const have = lib.tagNamed(side, n); if (have && !have.hidden) return toast(`You already have ${have.name}`); $('tn').blur(); act(`Made the tag ${n.trim()}`, () => lib.newTag(side, n)); };
   for (const i of document.querySelectorAll('[data-d]')) if (i.type === 'date') i.onchange = () => { const k = i.dataset.d, v = i.value && i.value > today() ? today() : i.value; quick(() => (k === 'start' ? lib.edit(id(page.ref), { start: v || null }) : lib.edit(k, { date: v }))); draw(); };
   for (const i of document.querySelectorAll('[data-w]')) i.onchange = () => { quick(() => lib.edit(i.dataset.w, { with: i.value.trim().replace(/;/g, ',') || null })); toast('Saved'); };
   if ($('nt')) { grow(); $('nt').oninput = grow; $('nt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }; $('nt').onchange = e => { lib.act(() => lib.edit(id(page.ref), { note: e.target.value.replace(/\s+/g, ' ').trim() || null })); toast('Note saved'); }; }
-  acc.wire(); ex.wire(); fam.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
+  watchLike(); acc.wire(); ex.wire(); fam.wire(); hlp.wire(); $('main').scrollTop = top; if (key && !(f && f.isConnected) && $('sheet').hidden) { const n = [...document.querySelectorAll(`[data-a="${key[0]}"]`)].find(b => b.dataset.v === key[1] && b.dataset.d === key[2]); if (n) n.focus({ preventScroll: true }); }
 }
 /* something arrived in the background: show it, but never while someone is typing */
 let late = false; const refresh = () => { if (page.p === 'help') return; if (/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') || (L().sel && page.p === 'library')) late = true; else draw(); };
@@ -207,8 +210,44 @@ addEventListener('popstate', e => { page = e.state && e.state.p ? { ...e.state }
 async function search(q) {
   const a = AD(), sd = side; q = q.trim(); a.q = q; a.err = ''; if (q.length < 2) { a.err = 'Type at least 2 letters.'; return draw(); }
   const num = q.replace(/[\s-]/g, ''); if (!film() && /^(\d{9}[\dXx]|\d{13})$/.test(num)) return code(num);
-  a.busy = true; a.done = q; a.got = null; a.mine = lib.list(sd, { q, sort: 'title' }).slice(0, 5).map(i => i.ref); draw(); try { a.got = await api('look?side=' + sd + '&q=' + encodeURIComponent(q)); keep(a.got.books); for (const s of a.got.series) named.set(s.id, { name: s.name, by: s.by }); } catch (e) { a.err = e.message; } a.busy = false; if (side === sd && page.p === 'add') draw();
+  a.hint = null; a.busy = true; a.done = q; a.got = null; a.mine = lib.list(sd, { q, sort: 'title', loose: false }).slice(0, 5).map(i => i.ref); draw(); try { a.got = await api('look?side=' + sd + '&q=' + encodeURIComponent(q)); keep(a.got.books); for (const s of a.got.series) named.set(s.id, { name: s.name, by: s.by }); } catch (e) { a.err = e.message; } a.busy = false; if (side === sd && page.p === 'add') draw();
 }
+/* suggestions while typing: what is in the library at once, then what the sources know. One question at a time, and always the newest words next, so fast typing never piles up */
+const heard = new Map(); let hintT = 0, hinting = false;
+const hintKey = (q, sd = side) => sd + ':' + q.trim().toLowerCase().replace(/\s+/g, ' ');
+function hintList() {
+  const a = AD(), q = (a.hint || '').trim(); if (q.length < 2 || page.p !== 'add') return ''; const got = heard.get(hintKey(q)) || a.last || { books: [], series: [], authors: [] }, into = page.into;
+  const mine = lib.list(side, { q, sort: 'title' }).slice(0, 3), l = got.books.filter(b => !mine.some(m => (lib.find(side, b) || {}).id === m.id)).slice(0, 6);
+  const row = (act, v, pic, t, small) => `<li><button type="button" class="hn" data-a="${act}" data-v="${esc(v)}">${pic}${text(t, small)}</button></li>`, sign = c => `<span class="hi" aria-hidden="true"><svg viewBox="0 0 24 24">${c}</svg></span>`;
+  const h = [...mine.map(m => row('hbook', m.ref, cover(m), m.title, [sub(m), `<span class="nx">${esc(m.status ? S().status[m.status] : 'In your library')}</span>`].filter(Boolean).join('. '))), ...(into ? [] : got.series.map(s => row('hser', s.id, sign('<path d="M5 4v16M10 4v16M15 5l4 15"/>'), s.name, 'Series' + (s.by ? ' by ' + esc(s.by) : '')))), ...l.map(b => row('hbook', b.id, cover(b), b.title, film() ? sub(b) : [esc(b.by), b.year].filter(Boolean).join(', '))), ...got.authors.map(n => row('hwho', n, sign('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>'), n, S().by))];
+  return h.length ? (got.fixed && !mine.length ? `<p class="sm dim">Did you mean <b>${esc(got.fixed)}</b>?</p>` : '') + `<ul>${h.join('')}</ul>` : '';
+}
+function paintHints(done) { const b = $('hints'); if (!b) return; b.innerHTML = hintList(); const n = b.querySelectorAll('.hn').length; if (done && $('hsay')) $('hsay').textContent = n ? plural(n, 'suggestion') : 'No suggestions'; }
+function hint() { const a = AD(); a.hint = a.q; clearTimeout(hintT); if (a.q.trim().length < 3) a.last = null; paintHints(); hintT = setTimeout(askHint, 280); }
+async function askHint() {
+  const a = AD(), sd = side, q = (a.hint || '').trim(), k = hintKey(q); if (hinting || q.length < 3 || /^[\d\s-]{9,}$/.test(q) || !acc.key || !navigator.onLine) return; if (heard.has(k)) { a.last = heard.get(k); return paintHints(true); }
+  hinting = true; let d = null; try { d = await api('hint?side=' + sd + '&q=' + encodeURIComponent(q), { quiet: true }); } catch (e) {} hinting = false;   // no list is no trouble: Search still works, and says what is wrong
+  if (d) { if (d.full && side === sd) keep(d.books); if (heard.size > 200) heard.clear(); heard.set(k, d); } if (side !== sd || page.p !== 'add') return; const now = (a.hint || '').trim(); if (now.length >= 3 && d) { a.last = d; paintHints(hintKey(now) === k); } if (now && hintKey(now) !== k) askHint();
+}
+const hideHints = () => { clearTimeout(hintT); AD().hint = null; AD().last = null; paintHints(); };
+function hintKeys(e) {
+  const l = [...document.querySelectorAll('#hints .hn')], i = l.indexOf(document.activeElement); if (e.key === 'Escape' && l.length) { hideHints(); $('aq').focus(); return e.preventDefault(); } if (!l.length || !/^Arrow(Up|Down)$/.test(e.key) || (i < 0 && document.activeElement !== $('aq'))) return;
+  e.preventDefault(); const j = i + (e.key === 'ArrowDown' ? 1 : -1); j < 0 ? $('aq').focus() : l[Math.min(j, l.length - 1)].focus();
+}
+/* similar titles, at the bottom of a book's or movie's page: asked only when somebody scrolls near it, so opening a page costs no lookups, kept until the app is closed, and never saved. What is already read, watched or given up on is left out */
+const like = new Map(), likeKey = ref => side + ':' + ref;
+function likeInner(ref) {
+  const w = like.get(likeKey(ref)); if (!w || w.busy) return '<p class="dim">Looking.</p>'; if (w.err) return `<p class="dim">${esc(w.err)}</p>${btn('lagain', 'Try again', { v: ref })}`;
+  const l = w.books.filter(b => { const it = lib.find(side, b); return !it || !(it.done || it.status === 'quit'); }), n = w.all ? l.length : 5; return l.length ? lst(l.slice(0, n).map(b => addRow({ ...b, series: [] }))) + (l.length > n ? btn('lmore', 'Show more', { v: ref }) : '') : `<p class="dim">${w.books.length ? `You have ${S().did} the similar ones we know of.` : `No similar ${S().many} found for this one.`}</p>`;
+}
+function likeCard(ref) { return `<section class="card" id="like" data-ref="${esc(ref)}"><h2>Similar ${S().many}</h2><div id="liki">${likeInner(ref)}</div></section>`; }
+async function askLike(ref, x) {
+  const sd = side, k = likeKey(ref); like.set(k, { busy: true }); let w; if (!acc.key) w = { err: 'Sign in to see similar ones.' }; else try { w = await api('similar?side=' + sd + '&id=' + encodeURIComponent(ref) + '&t=' + encodeURIComponent(x.title || '') + '&a=' + encodeURIComponent(String(x.by || '').split(',')[0]) + '&y=' + (x.year || ''), { quiet: true }); if (side === sd) keep(w.books); } catch (e) { w = { err: navigator.onLine ? e.message : 'This needs a signal.' }; }
+  like.set(k, w); paintLike(ref, sd);
+}
+let likeEye = null;
+function watchLike() { if (likeEye) likeEye.disconnect(); const c = $('like'); if (!c || like.has(likeKey(c.dataset.ref))) return; likeEye = new IntersectionObserver(e => { if (!e.some(x => x.isIntersecting)) return; likeEye.disconnect(); const ref = c.dataset.ref, x = info(ref); if (c.isConnected && x && !like.has(likeKey(ref))) askLike(ref, x); }, { root: $('main'), rootMargin: '250px' }); likeEye.observe(c); }
+function paintLike(ref, sd = side) { if (side === sd && $('like') && $('like').dataset.ref === ref) $('liki').innerHTML = likeInner(ref); }
 /* remember what was looked at. "was" means the source calls this book by a newer number now */
 function keep(l) { for (const b of l) { peek.set(b.id, b); if (b.was) peek.set(b.was, b); for (const s of b.series || []) if (!named.has(s.id)) named.set(s.id, { name: s.name, by: film() ? '' : b.by }); } }
 async function code(c) {
@@ -272,9 +311,13 @@ const cur = () => lib.series(side, page.sid, named.get(page.sid)), one = ref => 
 
 /* ---------- what every button does ---------- */
 /* tapping the ✕ must not take the keyboard away */
-document.addEventListener('mousedown', e => { if (e.target.closest('.cx')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.cx,.hn')) e.preventDefault(); });
 const A = {
   emptyq(v) { const q = $(v); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); $(v).focus(); },
+  /* suggestions */
+  hbook(v) { const into = page.into, a = AD(); clearTimeout(hintT); if (!into) return open('item', { ref: v }); hideHints(); a.err = ''; a.mine = lib.get(side, v) ? [v] : []; a.got = { books: [], series: [] }; if (a.mine.length) return draw(); const me = page; a.busy = true; draw(); api('books?side=' + side + '&ids=' + encodeURIComponent(v)).then(d => { keep(d.books); a.got = { books: d.books, series: [] }; }, e => { a.err = e.message; }).then(() => { a.busy = false; if (page === me) draw(); }); },
+  hser(v) { const s = ((AD().last || {}).series || []).find(x => x.id === v); if (s) named.set(s.id, { name: s.name, by: s.by }); clearTimeout(hintT); open('ser', { sid: v }); }, hwho(v) { $('aq').blur(); search(v); },
+  lagain(v) { askLike(v, info(v)); paintLike(v); }, lmore(v) { like.get(likeKey(v)).all = true; paintLike(v); },
   ...acc.A, ...ex.A, ...fam.A, ...hlp.A, side(v) { side = v; mem.set('side', v); const t = TABS.includes(page.p) ? page.p : 'home'; page = { p: t, tab: t, side }; history.replaceState(page, ''); show(0); freshen(); },
   sidein(v) { side = v; mem.set('side', v); page.side = v; history.replaceState(page, ''); draw(); },
   tab(v) { if (page.p === v && !page.into) { $('main').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; } open(v); },
@@ -314,7 +357,7 @@ const A = {
   addto2(v) { const it = one(page.ref), s = lib.series(side, v); shut(); act(`Added to ${s.name}`, () => lib.addTo(side, v, it)); },
   /* series */
   newser() { const it = page.p === 'item' ? one(page.ref) : null; form('Make a series', 'Name', '', 'Make it', v => { let i; shut(); act(null, () => { i = lib.makeSeries(side, v); if (it) lib.addTo(side, i, it); }); open('ser', { sid: i }); }); },
-  keep() { const s = cur(); act(`Added to your series`, () => lib.follow(side, s)); }, addin() { AD().got = null; AD().mine = []; AD().done = AD().q = ''; open('add', { into: page.sid, sid: page.sid }); },
+  keep() { const s = cur(); act(`Added to your series`, () => lib.follow(side, s)); }, addin() { AD().got = AD().hint = null; AD().mine = []; AD().done = AD().q = ''; open('add', { into: page.sid, sid: page.sid }); },
   tick(v) { const e = entry(v), on = !(e.item && e.item.done); if (!on && e.item.plays.some(p => p.date)) return ticks(page.sid, [e], false, `Took the tick off ${e.title}`); ticks(page.sid, [e], on); },
   all() { const s = cur(), l = s.main.filter(e => !(e.item && e.item.done)); ticks(page.sid, l, true, `Ticked ${plural(l.length, S().one)}`); },
   rest() { const s = cur(), l = s.main.filter(e => !e.item || (!e.item.done && !e.item.status)); act(`Added ${plural(l.length, S().one)} to ${S().status.want}`, () => { if (!s.on) lib.follow(side, s); for (const e of l) { const i = e.item ? e.item.id : lib.add(side, e, 'want'); lib.edit(i, { status: 'want', ['in:' + s.id]: e.pos ?? '' }); } }); },
@@ -338,7 +381,7 @@ const A = {
   thide(v) { const t = lib.tag(side, v); shut(); act(t.hidden ? `${t.name} shows again` : `Hid ${t.name}`, () => lib.hideTag(side, v, !t.hidden)); }, tdel(v) { const t = lib.tag(side, v); shut(); act(`Deleted ${t.name}`, () => lib.deleteTag(side, v)); },
   /* settings */
   text(v) { mem.set('text', v); draw(); }, theme(v) { mem.set('theme', v); draw(); },
-  wipe() { lib.clearOut(); peek.clear(); missed.clear(); tried.clear(); wtw.clear(); caches.delete('sagapulse-covers').catch(() => {}); caches.keys().then(ks => ks.filter(k => k.startsWith('sagapulse-posters-')).forEach(k => caches.delete(k))).catch(() => {}); toast('Cleared. It comes back when there is signal.'); draw(); fill(); freshen(); },
+  wipe() { lib.clearOut(); peek.clear(); missed.clear(); tried.clear(); wtw.clear(); like.clear(); heard.clear(); caches.delete('sagapulse-covers').catch(() => {}); caches.keys().then(ks => ks.filter(k => k.startsWith('sagapulse-posters-')).forEach(k => caches.delete(k))).catch(() => {}); toast('Cleared. It comes back when there is signal.'); draw(); fill(); freshen(); },
   async src() { $('src').textContent = 'Checking.'; try { const d = await api('state'); if ($('src')) $('src').innerHTML = d.sources.map(s => `<span style="display:block" class="${s.key && !s.err ? '' : 'note'}">${esc(s.name)}: ${esc(!s.key ? 'its key has not been added in Cloudflare' : s.err || 'working' + (s.daily ? ', ' + s.daily : ''))}</span>`).join(''); } catch (e) { if ($('src')) $('src').textContent = e.message; } },
   async check() { try { const b = await live(); b === BUILD ? toast(`You have the latest version (${BUILD})`) : update(b); } catch (e) { toast(e instanceof TypeError ? 'Checking for updates needs a connection' : 'Could not check right now'); } }, update() { update(newer); }
 };

@@ -1,9 +1,9 @@
 /* SagaPulse site Worker: serves the app from D1, keeps the outside keys on the server, signs people in, and runs the Stage 1 proof checks. */
-import { arrange, suggest, today, isbn13, norm } from './rules.js';
-import { hardcover, tmdb, openlibrary, SourceError, ready } from './sources.js';
+import { arrange, suggest, today, isbn13, norm, near } from './rules.js';
+import { hardcover, tmdb, openlibrary, wikipedia, SourceError, ready } from './sources.js';
 import { CHECKS, CHECK_VER, run, save, tick } from './checks.js';
 import { accounts, daily, over, who } from './accounts.js';
-const LOADER = 's11', APP_KIND = 'sagapulse', PASS_DAYS = 30;
+const LOADER = 's12', APP_KIND = 'sagapulse', PASS_DAYS = 30;
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' };
 const res = (b, type, h, status) => new Response(b, { status: status || 200, headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ...SAFE, ...h } });
 const json = (o, status) => res(JSON.stringify(o), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' }, status);
@@ -32,11 +32,31 @@ async function either(env, first, second) {
   try { got = await second(); } catch (e) { if (!(e instanceof SourceError)) throw e; if (bad) throw bad; got = null; }
   return { from: 'Open Library', got, trouble: bad ? bad.message : undefined };
 }
+/* a search that found nothing like what was typed is probably misspelled: the corrected title is searched too, its answers go first, and "fixed" says what it was taken for */
+const text = b => [b.title, b.by, b.year, ...(b.series || []).map(s => s.name)].join(' ');
+async function spelled(env, s, list, again) {
+  if (list.some(b => near(s, text(b)))) return { list };
+  for (const t of await wikipedia.soft(env, s)) { const l = await again(t), hit = l.filter(b => near(t, text(b))); if (hit.length) { const have = new Set(l.map(b => b.id)); return { list: [...l, ...list.filter(b => !have.has(b.id))].slice(0, 15), fixed: t }; } }
+  return { list };
+}
+/* the list under the search box while typing. Small and quick: no descriptions, no tags */
+async function hint(env, side, q) {
+  const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 3) return json({ books: [], series: [], authors: [] }); const src = side === 'movies' ? tmdb : hardcover; let d;
+  try { d = await src.hint(env, s); } catch (e) { if (!(e instanceof SourceError) || side === 'movies') throw e; return json({ books: (await openlibrary.look(env, s)).slice(0, 6), series: [], authors: [], full: true }); }   // the backup source gives whole books, which the phone then keeps
+  if (![...d.books.map(text), ...d.series.map(x => x.name), ...d.authors].some(t => near(s, t))) for (const t of await wikipedia.soft(env, s)) { const x = await src.hint(env, t); if ([...x.books, ...x.series.map(y => ({ title: y.name }))].some(b => near(t, text(b)))) { d = { ...x, fixed: t }; break; } }
+  return json({ ...d, books: d.books.slice(0, 6) });
+}
 async function books(env, p, q) {
+  if (p === 'hint') return hint(env, 'books', q);
+  if (p === 'similar') {   // a book typed in by hand, or from the backup source, is first matched by title and author
+    let id = q.get('id') || ''; const t = (q.get('t') || '').trim().slice(0, 200), a = (q.get('a') || '').trim().slice(0, 120); if (!/^hc\d{1,9}$/.test(id)) { const m = t && a ? (await hardcover.match(env, [{ c: null, t, a }], true))[0] : null; id = m ? m.id : ''; }
+    return json({ books: id ? await hardcover.similar(env, id) : [] });
+  }
   if (p === 'look') {
     const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 2) return json({ error: 'Type at least 2 letters.' }, 400);
-    const [b, series] = await Promise.all([either(env, () => hardcover.look(env, s), () => openlibrary.look(env, s)), hardcover.findSeries(env, s).catch(e => { if (!(e instanceof SourceError)) throw e; return []; })]);
-    const top = Math.max(0, ...series.map(x => x.readers)); return json({ from: b.from, trouble: b.trouble, books: b.got || [], series: series.filter(x => x.readers >= top / 200).slice(0, 5).map(x => ({ ...x, id: 'hc' + x.id })) });
+    const find = t => hardcover.findSeries(env, t).catch(e => { if (!(e instanceof SourceError)) throw e; return []; }), both = t => either(env, () => hardcover.look(env, t), () => openlibrary.look(env, t)); let [b, series] = await Promise.all([both(s), find(s)]);
+    const c = series.some(x => near(s, x.name + ' ' + x.by)) ? { list: b.got || [] } : await spelled(env, s, b.got || [], async t => (await both(t)).got || []); if (c.fixed) series = await find(c.fixed);
+    const top = Math.max(0, ...series.map(x => x.readers)); return json({ from: b.from, trouble: b.trouble, fixed: c.fixed, books: c.list, series: series.filter(x => x.readers >= top / 200).slice(0, 5).map(x => ({ ...x, id: 'hc' + x.id })) });
   }
   if (p === 'books') return json({ books: await hardcover.details(env, (q.get('ids') || '').split(',')) });
   if (p === 'match') {   // up to 40 books from a list someone brings in
@@ -53,10 +73,16 @@ async function books(env, p, q) {
   return null;
 }
 async function movies(env, p, q) {
+  if (p === 'hint') return hint(env, 'movies', q);
+  if (p === 'similar') {
+    let id = q.get('id') || ''; const t = (q.get('t') || '').trim().slice(0, 200), y = +q.get('y'); if (!/^tm\d{1,9}$/.test(id)) { const m = t ? (await tmdb.match(env, [{ t, y: y > 1870 && y < 2200 ? Math.round(y) : null }]))[0] : null; id = m ? m.id : ''; }
+    return json({ books: id ? await tmdb.similar(env, id) : [] });
+  }
   if (p === 'look') {
     const s = (q.get('q') || '').trim().slice(0, 80); if (s.length < 2) return json({ error: 'Type at least 2 letters.' }, 400);
-    const [l, series] = await Promise.all([tmdb.look(env, s), tmdb.findSeries(env, s).catch(e => { if (!(e instanceof SourceError)) throw e; return []; })]), name = x => x.name.replace(/ collection$/i, ''), same = x => norm(name(x)) === norm(s);
-    return json({ from: 'TMDB', books: l, series: series.sort((a, b) => same(b) - same(a)).slice(0, 5).map(x => ({ id: 'tm' + x.id, name: name(x), by: '' })) });
+    const find = t => tmdb.findSeries(env, t).catch(e => { if (!(e instanceof SourceError)) throw e; return []; }), name = x => x.name.replace(/ collection$/i, ''); let [l, series] = await Promise.all([tmdb.look(env, s), find(s)]);
+    const c = series.some(x => near(s, name(x))) ? { list: l } : await spelled(env, s, l, t => tmdb.look(env, t)), same = x => norm(name(x)) === norm(c.fixed || s); if (c.fixed) series = await find(c.fixed);
+    return json({ from: 'TMDB', fixed: c.fixed, books: c.list, series: series.sort((a, b) => same(b) - same(a)).slice(0, 5).map(x => ({ id: 'tm' + x.id, name: name(x), by: '' })) });
   }
   if (p === 'books') return json({ books: await tmdb.details(env, (q.get('ids') || '').split(',')) });
   if (p === 'list') {   // offer: movies that might belong too, for the person to decide
@@ -74,7 +100,7 @@ async function movies(env, p, q) {
 async function movieCheck(env) {
   const n = (l, f) => l.filter(f).length, l = await tmdb.look(env, 'The Hunger Games', true), y = await tmdb.look(env, 'Dune 1984', true), s = (await tmdb.findSeries(env, 'The Hunger Games', true)).filter(x => /^the hunger games collection$/i.test(x.name)), f = s[0] ? await (await movies(env, 'list', new URLSearchParams({ id: 'tm' + s[0].id }))).json() : { items: [], offer: [] }, w = await tmdb.watch(env, 603, true);
   const m = await tmdb.match(env, [{ t: 'Elf', y: 2003 }, { t: 'The Lion King', y: 1994 }, { t: 'The Lion King', y: 2019 }, { t: 'No Such Movie Qqzz', y: 2001 }]), pic = l.find(x => x.cover), c = pic ? await cover(new URL('https://x/cover?u=' + encodeURIComponent(pic.cover))) : { status: 0 }, logo = await tmdbLogo();
-  return { found: l.length, year: n(l, x => x.year), director: n(l, x => x.by), length: n(l, x => x.mins), rated: n(l, x => x.cert), ratedCanada: n(l, x => x.land === 'CA'), tagged: n(l, x => x.tags.length), about: n(l, x => x.desc), inSeries: n(l, x => x.series.length), firstByYear: !!y[0] && y[0].year === 1984, series: s.length, list: f.items.length, offered: f.offer.length, stream: w.stream.length, rent: w.rent.length, buy: w.buy.length, watchLink: !!w.link, matched: m.map(x => +!!x).join(''), remakesApart: !!(m[1] && m[2] && m[1].id !== m[2].id), cover: c.status, logo: logo.status };
+  return { found: l.length, year: n(l, x => x.year), director: n(l, x => x.by), length: n(l, x => x.mins), rated: n(l, x => x.cert), ratedCanada: n(l, x => x.land === 'CA'), tagged: n(l, x => x.tags.length), about: n(l, x => x.desc), inSeries: n(l, x => x.series.length), firstByYear: !!y[0] && y[0].year === 1984, series: s.length, list: f.items.length, offered: f.offer.length, stream: w.stream.length, rent: w.rent.length, buy: w.buy.length, watchLink: !!w.link, matched: m.map(x => +!!x).join(''), typo: +!!(await (await movies(env, 'look', new URLSearchParams({ q: 'jurasic prak' }))).json()).fixed, hints: (await (await movies(env, 'hint', new URLSearchParams({ q: 'hunger g' }))).json()).books.length, similar: (await tmdb.similar(env, 603)).length, remakesApart: !!(m[1] && m[2] && m[1].id !== m[2].id), cover: c.status, logo: logo.status };
 }
 /* TMDB's own logo file, which their terms ask us to show in About */
 async function tmdbLogo() { try { const r = await fetch('https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg', { signal: AbortSignal.timeout(15000), cf: { cacheEverything: true, cacheTtl: 2592000 } }); if (r.ok && /svg/.test(r.headers.get('Content-Type') || '')) return res(await r.text(), 'image/svg+xml', { 'Cache-Control': 'public, max-age=2592000', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" }); } catch (e) {} return res('No picture', 'text/plain', {}, 502); }
@@ -140,7 +166,7 @@ export default {
       try {
         const boss = await allowed(env, request), a = await accounts(env, request, p.slice(5), url, { boss, sign: t => sign(env, t) }); if (a) return a.o.key || (p === '/api/sync' && a.status === 200) ? withCover(env, request, json(a.o, a.status)) : json(a.o, a.status);
         /* a signed-in phone may look things up. The proof page's own questions still need the site password */
-        const q = p.slice(5); if (!boss && !(['look', 'books', 'list', 'code', 'match', 'isbns', 'watch', 'state', 'contact'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
+        const q = p.slice(5); if (!boss && !(['look', 'hint', 'similar', 'books', 'list', 'code', 'match', 'isbns', 'watch', 'state', 'contact'].includes(q) && await who(env, request))) return json({ error: 'Please sign in to look things up.', locked: true }, 401);
         return await withCover(env, request, await api(request, env, q, url)); } catch (e) { return e instanceof SourceError ? json({ error: e.message, source: e.src, code: e.code }, 502) : (console.error(e), json({ error: 'Something went wrong here. Try again.' }, 500)); }
     }
     if (p === '/cover') return await coverOk(env, request) ? cover(url) : res('Sign in first', 'text/plain', {}, 401);

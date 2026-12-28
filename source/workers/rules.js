@@ -1,6 +1,15 @@
 /* SagaPulse rules: plain logic only (no network, no database). Series order and counts, titles, and the tag table. */
 export const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[\u2019'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 
+/* is what was typed close to this title or name? Every typed word has to be in it, or be a small slip away from one of its words, or from the start of one while it is still being typed.
+   Slips allowed: none up to 3 letters, two swapped or one left out at 4, 1 up to 7, 2 from 8. "starwars" also finds "Star Wars" */
+export function slips(a, b) { let p2, p = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1]), i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? p2[j - 2] + 1 : 99); p2 = p; p = c; } return p[b.length]; }
+export function near(q, text) {
+  const n = norm(q), t = norm(text); if (!n || !t) return false; if (t.includes(n) || (n.length > 4 && t.replace(/ /g, '').includes(n.replace(/ /g, '')))) return true; const words = t.split(' ');
+  const swapped = (a, b) => a.length === b.length && slips(a, b) === 1 && [...a].sort().join() === [...b].sort().join();
+  return n.split(' ').every(w => t.includes(w) || words.some(x => { if (w.length < 4 || /\d/.test(w)) return false; if (w.length === 4) return swapped(w, x.slice(0, 4)) || (x.length > 4 && slips(w, x.slice(0, 5)) === 1); const most = w.length < 8 ? 1 : 2; return [w.length - 1, w.length, w.length + 1, x.length].some(k => Math.abs(k - w.length) <= most && slips(w, x.slice(0, k)) <= most); }));
+}
+
 /* the same book under two numbers (one typed in by hand, say): the same title and the same last name. null when there is no title */
 export const lastName = by => { const w = norm(String(by || '').split(',')[0]).split(' '); return w[w.length - 1] || ''; }, bookKey = (title, by) => { const n = norm(title); return n ? n + '|' + lastName(by) : null; };
 

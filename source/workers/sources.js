@@ -1,10 +1,10 @@
 /* One small adapter per outside source. Keys stay here on the server. Answers are cached in D1 (table cache). */
 import { TABLES, sha } from './accounts.js';
-import { norm, strongGenres, suggest, tagOf, joinSeries, isbn10, today } from './rules.js';
+import { norm, near, strongGenres, suggest, tagOf, joinSeries, isbn10, today } from './rules.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms)), DAY = 86400000;
-const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
+const TTL = { hardcover: 7 * DAY, tmdb: 30 * DAY, openlibrary: 30 * DAY, wikidata: 30 * DAY, wikipedia: 30 * DAY };   // TMDB: never longer than 6 months, by their terms
 export class SourceError extends Error { constructor(src, code, msg) { super(msg); this.src = src; this.code = code; } }
-const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library', wikidata: 'Wikidata' };
+const NAMES = { hardcover: 'Hardcover', tmdb: 'TMDB', openlibrary: 'Open Library', wikidata: 'Wikidata', wikipedia: 'Wikipedia' };
 
 export async function ready(env) {
   await env.DB.batch(['CREATE TABLE IF NOT EXISTS appmeta (k TEXT PRIMARY KEY, v TEXT NOT NULL)', 'CREATE TABLE IF NOT EXISTS apppart (ver TEXT NOT NULL, i INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (ver, i))',
@@ -140,6 +140,28 @@ export const hardcover = {
   }
 };
 
+/* the list under the search box while typing, with only what the list shows. One search costs one of the day's 5,000 questions, so the series and authors are read off the books it finds */
+hardcover.hint = (env, q) => cached(env, 'hardcover', 'h2:' + norm(q), async () => {
+  const seen = new Set(), all = docs(await hc(env, 'query($q:String!){search(query:$q,query_type:"Book",per_page:25,page:1){results}}', { q })).filter(b => b.title && !b.compilation && !/\b(box(ed)? set|books? set)\b/i.test(b.title)), most = Math.max(0, ...all.map(b => b.users_count || 0)), known = all.filter(b => (b.users_count || 0) >= Math.min(5, most / 100));
+  const l = known.length >= 3 ? known : all, by = b => (b.author_names || [])[0] || '', books = l.map(b => ({ id: 'hc' + b.id, title: b.title, by: by(b), year: b.release_year || null, cover: (b.image && b.image.url) || null })).filter(b => { const k = norm(b.title) + '|' + norm(b.by); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  const ser = new Map(), who = new Map(), add = (m, k, x, n) => { const o = m.get(k) || { ...x, n: 0 }; o.n += n; m.set(k, o); };
+  for (const b of l) { const n = 1 + (b.users_count || 0), s = (b.featured_series && (b.featured_series.series || b.featured_series)) || {}; if (s.id && s.name && near(q, s.name)) add(ser, s.id, { id: 'hc' + s.id, name: s.name, by: by(b) }, n); for (const a of b.author_names || []) if (near(q, a)) add(who, norm(a), { name: a }, n); }
+  const top = m => [...m.values()].sort((a, b) => b.n - a.n).slice(0, 2); return { books, series: top(ser).map(({ n, ...x }) => x), authors: top(who).map(x => x.name) };
+}, false, 3 * DAY);
+/* books like this one: Hardcover's own list. Other people's lists and shelves are never read: Hardcover asks that of sites others can open */
+hardcover.similar = async (env, id) => {
+  const n = +String(id).replace(/^hc/, ''); if (!(n > 0)) return []; const [me] = await hardcover.details(env, ['hc' + n]); if (!me) return []; const num = +me.id.slice(2);
+  const ids = await cached(env, 'hardcover', 'sim1:' + num, async () => {
+    const own = async () => { const b = (await hc(env, 'query($id:Int!){books(where:{id:{_eq:$id}},limit:1){cached_similar_book_ids}}', { id: num })).books[0], l = b && b.cached_similar_book_ids; return (Array.isArray(l) ? l : []).map(x => +(x && typeof x === 'object' ? x.id || x.book_id : x)).filter(x => x > 0 && x !== num).slice(0, 24); };
+    try { return await own(); } catch (e) { if (e instanceof SourceError && e.code === 'changed') return []; throw e; }   // a question they no longer know is no reason to show nothing
+  });
+  let l = unlike(me, await hardcover.details(env, ids.map(i => 'hc' + i)));
+  if (l.length < 4 && me.by) { const w = me.by.split(',')[0], more = (await hardcover.look(env, w)).filter(b => norm(b.by).includes(norm(w))); l = unlike(me, [...l, ...more]); }   // hardly known: at least the same author's other books
+  return l.slice(0, 12);
+};
+/* never the title itself, another copy of it, or the rest of its series, which the page already offers. Each only once */
+function unlike(me, list) { const seen = new Set([norm(me.title)]), ser = new Set((me.series || []).map(s => s.id)); return list.filter(b => b.id !== me.id && !(b.series || []).some(s => ser.has(s.id)) && !/\b(box(ed)? set|books? set)\b/i.test(b.title) && !seen.has(norm(b.title)) && seen.add(norm(b.title))); }
+
 /* ---------- TMDB: movie series, movies, genres and keywords ---------- */
 async function tm(env, path, q) {
   const k = key(env, 'TMDB_KEY', 'tmdb'), u = new URL('https://api.themoviedb.org/3' + path), v4 = k.length > 60; for (const [a, b] of Object.entries(q || {})) if (b != null) u.searchParams.set(a, b); if (!v4) u.searchParams.set('api_key', k);
@@ -214,6 +236,17 @@ export const tmdb = {
   }, fresh).then(l => l.filter(m => !parts.some(p => p.id === m.id)))
 };
 
+tmdb.hint = (env, q) => cached(env, 'tmdb', 'h1:' + norm(q), async () => {
+  const [m, c] = await Promise.all([tm(env, '/search/movie', { query: q, include_adult: 'false' }), tm(env, '/search/collection', { query: q })]), all = ((m && m.results) || []).filter(x => x.title), known = all.filter(x => norm(x.title) === norm(q) || x.vote_count >= 10);
+  return { books: (known.length >= 3 ? known : all).slice(0, 8).map(x => { const { id, title, year, cover } = movieOf(x); return { id, title, by: '', year, cover }; }), series: ((c && c.results) || []).filter(x => near(q, x.name)).slice(0, 2).map(x => ({ id: 'tm' + x.id, name: seriesName(x.name), by: '' })), authors: [] };
+}, false, 3 * DAY);
+/* movies like this one: what TMDB recommends with it, then what it calls similar. Hardly known ones are left out */
+tmdb.similar = async (env, id) => {
+  const n = +String(id).replace(/^tm/, ''); if (!(n > 0)) return []; const [me] = await tmdb.details(env, ['tm' + n]); if (!me) return [];
+  const ids = await cached(env, 'tmdb', 'sim1:' + n, async () => { const get = async p => (((await tm(env, '/movie/' + n + p)) || {}).results || []).filter(m => m.title && m.vote_count >= 50).map(m => m.id), a = await get('/recommendations'); return [...new Set(a.length >= 12 ? a : [...a, ...(await get('/similar'))])].filter(i => i !== n).slice(0, 18); }, false, 14 * DAY);
+  return unlike(me, await tmdb.details(env, ids)).slice(0, 12);
+};
+
 /* ---------- Wikidata: a second opinion on which movies are in a series (public domain, no key). Movies are matched by TMDB number, never by title. ---------- */
 export const wikidata = {
   around: (env, key, ids, fresh) => cached(env, 'wikidata', 'w1:' + key, async () => {
@@ -225,6 +258,16 @@ export const wikidata = {
     for (const b of ((r.body && r.body.results) || {}).bindings || []) { known.add('tm' + b.x.value); if (!b.s || !b.t) continue; const k = b.s.value; if (!lists.has(k)) lists.set(k, { name: b.name ? b.name.value : k, ids: new Set() }); lists.get(k).ids.add('tm' + b.t.value); }
     return { known: [...known], lists: [...lists.values()].map(l => ({ name: l.name, ids: [...l.ids] })) };
   }, fresh)
+};
+
+/* ---------- Wikipedia: only for spelling. Its title search forgives slips, so "jurasic prak" gives "Jurassic Park", which is then looked up in the real source. No key ---------- */
+export const wikipedia = {
+  titles: (env, q) => cached(env, 'wikipedia', 't1:' + norm(q), async () => {
+    const r = await call(env, 'wikipedia', 'https://en.wikipedia.org/w/api.php?action=opensearch&profile=fuzzy&limit=10&format=json&search=' + encodeURIComponent(q), { headers: { accept: 'application/json', 'User-Agent': 'SagaPulse/1.5 (private family library)' } }); await note(env, 'wikipedia');
+    const seen = new Set([norm(q)]); return ((r.body && r.body[1]) || []).map(t => String(t).split('/')[0].replace(/\s*\([^)]*\)\s*$/, '').trim()).filter(t => t && near(q, t) && !seen.has(norm(t)) && seen.add(norm(t))).slice(0, 3);
+  }),
+  /* a spelling is a nice extra: when it is slow or down, the search goes on without it */
+  soft: (env, q) => Promise.race([wikipedia.titles(env, q).catch(e => { if (!(e instanceof SourceError)) throw e; return []; }), sleep(4000).then(() => [])])
 };
 
 /* ---------- Open Library: backup for titles, ISBN and subjects ---------- */
