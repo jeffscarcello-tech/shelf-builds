@@ -1,4 +1,5 @@
 // Runs the REAL Worker files against node:sqlite standing in for D1, with made-up answers from the outside sources.
+import './no-news.mjs';
 import { DatabaseSync } from 'node:sqlite'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { near } from '../workers/rules.js'; import loader from '../workers/loader.js'; import updater from '../workers/updater.js';
 export { loader, updater };

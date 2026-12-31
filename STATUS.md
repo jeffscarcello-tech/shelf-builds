@@ -5,7 +5,7 @@
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261228a (Books and Movies v1.5) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261231a (Books and Movies v1.6: what's new list, not on live yet) | Settings, Version |
 | Test site server | loader s12, works with the older page too | `/api/health` |
 | Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261228a (Books and Movies v1.5) | Settings, Version |
 | Live site server | loader s12, the same files as the test site | `/api/health` |
@@ -160,5 +160,5 @@ The live site changes only when `live/` changes on main, and that needs the owne
 - v1.5 on the live site, after the owner's yes: server s12 first, then `live/`.
 - Nothing else picked yet. Ideas offered before: TV shows, or use it for a while and fix what bugs the owner.
 - When a page needs new server files, upload those to a site before its page is installed.
-- Next names: build sp-<date>a (or b on Dec 28), loader s13, updater u5.
+- Next names: build sp-<date>a (or b on Dec 31), loader s13, updater u5.
 - Only if asked: a daily check of problem reports.
