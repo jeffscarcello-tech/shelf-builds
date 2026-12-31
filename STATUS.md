@@ -5,9 +5,9 @@
 ## Installed
 | What | Version | How to check |
 |---|---|---|
-| Test site page, Worker `sagapulsetest` | sp-20261231a (Books and Movies v1.6: what's new list, not on live yet) | Settings, Version |
+| Test site page, Worker `sagapulsetest` | sp-20261231a (Books and Movies v1.6: what's new list) | Settings, Version |
 | Test site server | loader s12, works with the older page too | `/api/health` |
-| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261228a (Books and Movies v1.5) | Settings, Version |
+| Live site page, Worker `sagapulse`, sagapulse.shotpulse.app | sp-20261231a (Books and Movies v1.6, since Dec 31 with the owner's yes) | Settings, Version |
 | Live site server | loader s12, the same files as the test site | `/api/health` |
 | Updater `sagapulse-updater` | u4, checks main every 5 minutes: `test/` for the test site, `live/` for the live one | `/api/health` |
 
