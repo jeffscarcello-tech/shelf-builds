@@ -389,7 +389,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 
 /* ---------- updates: the server says which version is newest ---------- */
 let newer = null, looked = 0;
-async function live() { const r = await fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('health'); const b = (await r.json()).build; if (!b) throw new Error('health'); return b; }
+async function live() { const r = await fetch('/api/health?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('health'); const b = (await r.json()).build; if (!b) throw new Error('health'); return WhatsNew.now(b); }
 /* the saved copies are left alone here: the new service worker saves its own first, then clears the old one, so there is always one to open with no signal */
 async function update(b) { mem.set('updTo', JSON.stringify({ b, at: Date.now(), n: ((JSON.parse(mem.get('updTo') || 'null') || {}).b === b ? 1 : 0) })); try { const r = await navigator.serviceWorker.getRegistration(); if (r) await Promise.race([r.update(), new Promise(k => setTimeout(k, 4000))]); } catch (e) {} location.reload(); }
 async function quiet() { if (Date.now() - looked < 8000 || document.hidden) return; looked = Date.now(); try { const b = await live(); if (b !== BUILD) { newer = b; if (mem.get('updSeen') !== b) { const ls = await WhatsNew.get(b), bar = $('upd').querySelector('.in'); WhatsNew.banner(bar, bar.querySelector('span'), ls); mem.set('updSeen', b); $('upd').hidden = false; } } } catch (e) {} }
